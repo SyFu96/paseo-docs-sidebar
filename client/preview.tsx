@@ -1,8 +1,16 @@
 import { useRpc } from "@getpaseo/plugin/client";
 import { DocumentFrame, Loading, Markdown } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Image, ScrollView, Text, View } from "react-native";
+import {
+  createElement,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { Image, Platform, Pressable, ScrollView, Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import {
   docKind,
@@ -17,7 +25,13 @@ import { useDocumentUrl, useHtmlPreviewUrl, useHtmlUrl } from "./hooks";
 import { useMarkdownImages } from "./markdown-images";
 import { useRenderedMath } from "./markdown-math";
 import { useSafeMarkdown } from "./safe-markdown";
-import { clearTextFind, findTextInContainer, injectMath, interceptLinkClicks } from "./web";
+import {
+  clearTextFind,
+  containsHtmlScript,
+  findTextInContainer,
+  injectMath,
+  interceptLinkClicks,
+} from "./web";
 
 interface DocPreviewProps {
   root: string;
@@ -73,8 +87,17 @@ export function DocPreview({
     kind === "html" && !sourceMode ? undefined : bytesQuery.data,
     mimeType(path),
   );
+  const [runScripts, setRunScripts] = useState(false);
+  useEffect(() => {
+    setRunScripts(false);
+  }, [path]);
+  const htmlHasScripts = useMemo(
+    () => (kind === "html" && bytesQuery.data ? containsHtmlScript(bytesQuery.data) : false),
+    [kind, bytesQuery.data],
+  );
   const htmlPreviewUrl = useHtmlPreviewUrl(
     kind === "html" && !sourceMode ? bytesQuery.data : undefined,
+    runScripts,
   );
   const docxUrl = useHtmlUrl(docxQuery.data?.html);
   const renderedMath = useRenderedMath({
@@ -289,6 +312,46 @@ export function DocPreview({
     if (!previewUrl) {
       return pane(<Notice theme={theme} text="当前客户端不支持该预览，请在桌面端打开" />);
     }
+    if (kind === "html" && htmlHasScripts) {
+      return pane(
+        <View style={{ flex: 1, backgroundColor: "#ffffff" }}>
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+              paddingHorizontal: 12,
+              paddingVertical: 6,
+              backgroundColor: theme.colors.surface1,
+              borderBottomWidth: 1,
+              borderColor: theme.colors.border,
+            }}
+          >
+            <Text
+              numberOfLines={2}
+              style={{ flex: 1, minWidth: 0, color: theme.colors.foregroundMuted, fontSize: 11 }}
+            >
+              此 HTML 含脚本；默认不运行，运行脚本时网络访问仍被阻止。
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setRunScripts((value) => !value)}
+              style={{
+                paddingHorizontal: 8,
+                paddingVertical: 4,
+                borderRadius: 4,
+                backgroundColor: theme.colors.surface2,
+              }}
+            >
+              <Text style={{ color: theme.colors.foreground, fontSize: 11 }}>
+                {runScripts ? "停止脚本" : "运行脚本"}
+              </Text>
+            </Pressable>
+          </View>
+          {runScripts ? <ScriptFrame url={previewUrl} /> : <DocumentFrame url={previewUrl} />}
+        </View>,
+      );
+    }
     return pane(
       <View style={{ flex: 1, backgroundColor: "#ffffff" }}>
         <DocumentFrame url={previewUrl} />
@@ -308,6 +371,26 @@ export function DocPreview({
       />
     </View>,
   );
+}
+
+function ScriptFrame({ url }: { url: string }) {
+  if (Platform.OS !== "web") return <DocumentFrame url={url} />;
+  // Paseo's DocumentFrame uses sandbox="" (no scripts). Inline scripts need allow-scripts, while
+  // the CSP still blocks network access and the missing allow-same-origin keeps the frame opaque.
+  return createElement("iframe", {
+    src: url,
+    sandbox: "allow-scripts",
+    referrerPolicy: "no-referrer",
+    style: {
+      display: "block",
+      flex: 1,
+      width: "100%",
+      height: "100%",
+      minHeight: 0,
+      border: "none",
+      backgroundColor: "#ffffff",
+    },
+  });
 }
 
 function SourceView({

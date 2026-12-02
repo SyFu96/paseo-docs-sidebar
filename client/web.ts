@@ -23,15 +23,27 @@ export function createHtmlUrl(html: string): string | null {
   return URL.createObjectURL(new Blob([html], { type: "text/html" }));
 }
 
-const HTML_PREVIEW_CSP =
-  '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data: blob:; style-src \'unsafe-inline\'; font-src data:; media-src data: blob:;">';
+function htmlPreviewCsp(allowScripts: boolean): string {
+  const script = allowScripts ? "'unsafe-inline' 'unsafe-eval'" : "'none'";
+  const policy =
+    `default-src 'none'; script-src ${script}; style-src 'unsafe-inline'; ` +
+    "img-src data: blob:; font-src data:; media-src data: blob:; " +
+    "connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'";
+  return `<meta http-equiv="Content-Security-Policy" content="${policy}">`;
+}
+
+/** True when the HTML bytes contain a script tag; used to offer the opt-in script mode. */
+export function containsHtmlScript(bytes: Uint8Array): boolean {
+  return findAscii(bytes, "<script", 0, bytes.length) >= 0;
+}
 
 /**
- * A blob URL for an HTML preview with a CSP that blocks network resources. The policy is
- * prepended before any document content (after an optional UTF-8 BOM), so it applies even to
- * malformed documents with content before their head element.
+ * A blob URL for an HTML preview with a CSP that blocks network resources. Scripts stay blocked
+ * unless the caller explicitly allows inline scripts; even then, network access remains blocked.
+ * The policy is prepended before any document content (after an optional UTF-8 BOM), so it applies
+ * even to malformed documents with content before their head element.
  */
-export function createHtmlPreviewUrl(bytes: Uint8Array): string | null {
+export function createHtmlPreviewUrl(bytes: Uint8Array, allowScripts = false): string | null {
   if (Platform.OS !== "web") return null;
   if (typeof Blob === "undefined" || typeof URL === "undefined") return null;
   // Re-encoding UTF-16 would corrupt the document; refuse the preview rather than render it
@@ -40,12 +52,12 @@ export function createHtmlPreviewUrl(bytes: Uint8Array): string | null {
     (bytes[0] === 0xff && bytes[1] === 0xfe) ||
     (bytes[0] === 0xfe && bytes[1] === 0xff)
   ) {
-    return createHtmlUrl(`<!doctype html>${HTML_PREVIEW_CSP}<p>HTML preview is unavailable for this file encoding.</p>`);
+    return createHtmlUrl(`<!doctype html>${htmlPreviewCsp(allowScripts)}<p>HTML preview is unavailable for this file encoding.</p>`);
   }
 
   const source = stripMetaRefresh(bytes);
   const bom = source[0] === 0xef && source[1] === 0xbb && source[2] === 0xbf ? 3 : 0;
-  const prefix = asciiBytes(`<!doctype html>${HTML_PREVIEW_CSP}`);
+  const prefix = asciiBytes(`<!doctype html>${htmlPreviewCsp(allowScripts)}`);
   const combined = new Uint8Array(prefix.length + source.length);
   combined.set(source.subarray(0, bom), 0);
   combined.set(prefix, bom);

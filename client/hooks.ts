@@ -41,19 +41,22 @@ export function useHtmlUrl(html: string | undefined): string | null {
 }
 
 /** Keeps one CSP-protected blob URL alive for an HTML file preview. */
-export function useHtmlPreviewUrl(bytes: Uint8Array | undefined): string | null {
+export function useHtmlPreviewUrl(
+  bytes: Uint8Array | undefined,
+  allowScripts: boolean,
+): string | null {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     if (!bytes) {
       setUrl(null);
       return;
     }
-    const next = createHtmlPreviewUrl(bytes);
+    const next = createHtmlPreviewUrl(bytes, allowScripts);
     setUrl(next);
     return () => {
       if (next) releaseDocumentUrl(next);
     };
-  }, [bytes]);
+  }, [allowScripts, bytes]);
   return url;
 }
 
