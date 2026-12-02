@@ -253,6 +253,29 @@ async function suffixDocPath(
   return matches[0] ?? null;
 }
 
+function samePathSegment(left: string, right: string): boolean {
+  return process.platform === "win32"
+    ? left.toLowerCase() === right.toLowerCase()
+    : left === right;
+}
+
+/**
+ * Agent paths can include the workspace folder itself (for example `00_数据/report.md` while
+ * the workspace root is already `.../00_数据`). Strip that first segment and resolve again.
+ */
+async function stripWorkspaceFolder(
+  workspaceRoot: string,
+  candidate: string,
+): Promise<string | null> {
+  const rootName = path.basename(workspaceRoot);
+  if (!rootName) return null;
+  const [first, ...rest] = candidate.split("/");
+  if (rest.length === 0 || !samePathSegment(first, rootName)) return null;
+  const stripped = rest.join("/");
+  const exact = await exactDocPath(workspaceRoot, stripped);
+  return exact ?? (await suffixDocPath(workspaceRoot, stripped));
+}
+
 export async function resolveDocPath({
   root,
   path: candidate,
@@ -269,7 +292,15 @@ export async function resolveDocPath({
     resolved = cached.path;
   } else {
     const exact = await exactDocPath(workspaceRoot, normalized);
-    resolved = exact ?? (suffix ? await suffixDocPath(workspaceRoot, normalized) : null);
+    if (exact) {
+      resolved = exact;
+    } else if (suffix) {
+      resolved =
+        (await suffixDocPath(workspaceRoot, normalized)) ??
+        (await stripWorkspaceFolder(workspaceRoot, normalized));
+    } else {
+      resolved = null;
+    }
     cacheResolvedPath(key, resolved);
   }
   return { path: resolved };
