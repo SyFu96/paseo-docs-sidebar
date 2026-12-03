@@ -87,9 +87,9 @@ export function DocPreview({
     kind === "html" && !sourceMode ? undefined : bytesQuery.data,
     mimeType(path),
   );
-  const [runScripts, setRunScripts] = useState(false);
+  const [runScripts, setRunScripts] = useState(true);
   useEffect(() => {
-    setRunScripts(false);
+    setRunScripts(true);
   }, [path]);
   const htmlHasScripts = useMemo(
     () => (kind === "html" && bytesQuery.data ? containsHtmlScript(bytesQuery.data) : false),
@@ -97,7 +97,7 @@ export function DocPreview({
   );
   const htmlPreviewUrl = useHtmlPreviewUrl(
     kind === "html" && !sourceMode ? bytesQuery.data : undefined,
-    runScripts,
+    runScripts && htmlHasScripts,
   );
   const docxUrl = useHtmlUrl(docxQuery.data?.html);
   const renderedMath = useRenderedMath({
@@ -315,40 +315,17 @@ export function DocPreview({
     if (kind === "html" && htmlHasScripts) {
       return pane(
         <View style={{ flex: 1, backgroundColor: "#ffffff" }}>
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 8,
-              paddingHorizontal: 12,
-              paddingVertical: 6,
-              backgroundColor: theme.colors.surface1,
-              borderBottomWidth: 1,
-              borderColor: theme.colors.border,
-            }}
-          >
-            <Text
-              numberOfLines={2}
-              style={{ flex: 1, minWidth: 0, color: theme.colors.foregroundMuted, fontSize: 11 }}
-            >
-              此 HTML 含脚本；默认不运行，运行脚本时网络访问仍被阻止。
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setRunScripts((value) => !value)}
-              style={{
-                paddingHorizontal: 8,
-                paddingVertical: 4,
-                borderRadius: 4,
-                backgroundColor: theme.colors.surface2,
-              }}
-            >
-              <Text style={{ color: theme.colors.foreground, fontSize: 11 }}>
-                {runScripts ? "停止脚本" : "运行脚本"}
-              </Text>
-            </Pressable>
+          <ScriptToggleBar
+            runScripts={runScripts}
+            theme={theme}
+            onToggle={() => setRunScripts((value) => !value)}
+          />
+          <View style={{ flex: 1, position: "relative" }}>
+            {runScripts ? <ScriptFrame url={previewUrl} /> : <DocumentFrame url={previewUrl} />}
+            {runScripts ? null : (
+              <ScriptEnableOverlay onEnable={() => setRunScripts(true)} />
+            )}
           </View>
-          {runScripts ? <ScriptFrame url={previewUrl} /> : <DocumentFrame url={previewUrl} />}
         </View>,
       );
     }
@@ -391,6 +368,141 @@ function ScriptFrame({ url }: { url: string }) {
       backgroundColor: "#ffffff",
     },
   });
+}
+
+function ScriptToggleBar({
+  runScripts,
+  theme,
+  onToggle,
+}: {
+  runScripts: boolean;
+  theme: PluginTheme;
+  onToggle(): void;
+}) {
+  const label = runScripts ? "停止脚本" : "运行脚本";
+  const text = runScripts
+    ? "此 HTML 含脚本；脚本已启用，网络访问仍被阻止。"
+    : "此 HTML 含脚本；脚本已停止，点击预览或此条重新启用。";
+
+  if (Platform.OS === "web") {
+    // A native button avoids React Native Web's Pressable gesture layer swallowing clicks that sit
+    // directly above an HTML iframe.
+    return createElement(
+      "button",
+      {
+        type: "button",
+        onClick: onToggle,
+        style: {
+          display: "flex",
+          alignItems: "center",
+          gap: 8,
+          width: "100%",
+          padding: "6px 12px",
+          border: "none",
+          borderBottom: `1px solid ${theme.colors.border}`,
+          background: theme.colors.surface1,
+          color: theme.colors.foregroundMuted,
+          font: "inherit",
+          fontSize: 11,
+          textAlign: "left",
+          cursor: "pointer",
+        },
+      },
+      [
+        createElement("span", { key: "text", style: { flex: 1, minWidth: 0 } }, text),
+        createElement(
+          "span",
+          {
+            key: "action",
+            style: {
+              padding: "4px 8px",
+              borderRadius: 4,
+              background: theme.colors.surface2,
+              color: theme.colors.foreground,
+              whiteSpace: "nowrap",
+            },
+          },
+          label,
+        ),
+      ],
+    );
+  }
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onToggle}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        backgroundColor: theme.colors.surface1,
+        borderBottomWidth: 1,
+        borderColor: theme.colors.border,
+      }}
+    >
+      <Text
+        numberOfLines={2}
+        style={{ flex: 1, minWidth: 0, color: theme.colors.foregroundMuted, fontSize: 11 }}
+      >
+        {text}
+      </Text>
+      <Text
+        style={{
+          paddingHorizontal: 8,
+          paddingVertical: 4,
+          borderRadius: 4,
+          backgroundColor: theme.colors.surface2,
+          color: theme.colors.foreground,
+          fontSize: 11,
+        }}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+function ScriptEnableOverlay({ onEnable }: { onEnable(): void }) {
+  if (Platform.OS !== "web") return null;
+  // The static preview is sandboxed without scripts, so its controls cannot react. This Web-only
+  // click layer doubles as the opt-in: a click on the preview enables inline scripts.
+  return createElement(
+    "div",
+    {
+      onClick: onEnable,
+      style: {
+        position: "absolute",
+        top: 0,
+        right: 0,
+        bottom: 0,
+        left: 0,
+        display: "flex",
+        alignItems: "flex-start",
+        justifyContent: "center",
+        paddingTop: 12,
+        cursor: "pointer",
+        background: "transparent",
+      },
+    },
+    createElement(
+      "span",
+      {
+        style: {
+          padding: "6px 10px",
+          borderRadius: 999,
+          background: "rgba(17, 24, 39, 0.82)",
+          color: "#ffffff",
+          fontSize: 11,
+          fontFamily: "sans-serif",
+          pointerEvents: "none",
+        },
+      },
+      "点击启用图表交互",
+    ),
+  );
 }
 
 function SourceView({
