@@ -86,30 +86,44 @@ export function buildDocChatSystemPrompt(input: {
  */
 export async function startDocSideChat(
   paseo: PaseoApi,
-  input: { workspaceId: string; path: string; quote: string; question: string },
+  input: {
+    workspaceId: string;
+    path: string;
+    quote: string;
+    question: string;
+    selection?: { provider: string; model: string } | null;
+  },
 ): Promise<{ agentId: string; workspaceId: string }> {
   const target = await findRecentAgent(paseo, input.workspaceId);
-  if (!target) {
-    throw new Error("当前工作区还没有对话。请先在主区打开一个 agent，再从文档里引用提问。");
+  const selection = input.selection ?? null;
+  if (!target && !selection) {
+    throw new Error(
+      "当前工作区还没有对话。请先打开一个 agent，或在引用卡里选择一个模型。",
+    );
   }
 
-  const model = target.model ?? target.runtimeInfo?.model ?? null;
+  const provider = selection?.provider ?? target?.provider ?? null;
+  if (!provider) {
+    throw new Error("没有可用的模型。请在引用卡里选择一个模型。");
+  }
+  const model = selection?.model ?? target?.model ?? target?.runtimeInfo?.model ?? null;
   const question = input.question.trim() || DEFAULT_QUESTION;
   const quote = input.quote.trim();
   if (!quote) throw new Error("没有可引用的文字。");
 
   const child = await paseo.workspaces.ref(input.workspaceId).agents.create({
     config: {
-      provider: model ? `${target.provider}/${model}` : target.provider,
-      modeId: target.currentModeId ?? undefined,
-      thinkingOptionId: target.thinkingOptionId ?? undefined,
+      provider: model ? `${provider}/${model}` : provider,
+      // An explicit model may belong to another provider; its modes and thinking options differ.
+      modeId: selection ? undefined : (target?.currentModeId ?? undefined),
+      thinkingOptionId: selection ? undefined : (target?.thinkingOptionId ?? undefined),
       systemPrompt: buildDocChatSystemPrompt({
         path: input.path,
         quote,
         question,
       }),
     },
-    parent: target.id,
+    parent: target?.id,
     title: docChatTitle(input.path, question),
     prompt: `${quote}\n\n${question}`,
   });

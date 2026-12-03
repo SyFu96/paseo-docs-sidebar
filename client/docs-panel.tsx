@@ -1,11 +1,11 @@
 import type { PluginWorkspacePanelProps } from "@getpaseo/plugin/client";
-import { usePaseo, useTabState, useWorkspace } from "@getpaseo/plugin/client";
+import { usePaseo, useRpc, useTabState, useWorkspace } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, memo, type ComponentRef } from "react";
 import { PanResponder, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { docKind, fileName } from "../shared/docs";
+import { docKind, fileName, renderMathRpc } from "../shared/docs";
 import { DocDrawer } from "./doc-drawer";
 import { docIcon } from "./doc-icon";
 import type { DocFindResult } from "./docx-find";
@@ -49,11 +49,14 @@ const EMPTY_DOC_FIND: DocFindState = {
 export function DocsPanel({ theme, layout, workspaceId, host, tab, navigation }: PluginWorkspacePanelProps) {
   const [state, setState] = useTabState(tab, docsPanelStateSchema, DEFAULT_DOCS_PANEL_STATE);
   const paseo = usePaseo();
+  const renderMath = useRpc(renderMathRpc);
   const [panelNode, setPanelNode] = useState<unknown>(null);
   const [quoteSurface, setQuoteSurface] = useState<unknown>(null);
   const paseoRef = useRef(paseo);
+  const renderMathRef = useRef(renderMath);
   const navigationRef = useRef(navigation);
   paseoRef.current = paseo;
+  renderMathRef.current = renderMath;
   navigationRef.current = navigation;
   const workspace = useWorkspace(workspaceId, (item) => ({
     directory: item.directory,
@@ -139,7 +142,9 @@ export function DocsPanel({ theme, layout, workspaceId, host, tab, navigation }:
       container: panelNode,
       surface: quoteSurface,
       workspaceId,
+      workspaceRoot: root ?? undefined,
       getPaseo: () => paseoRef.current,
+      renderMath: (text) => renderMathRef.current({ text }),
       documentPath: () => stateRef.current.active,
       initialChat: quoteChatRef.current,
       onChatChange: (quoteChat) => updateRef.current({ quoteChat }),
@@ -147,7 +152,7 @@ export function DocsPanel({ theme, layout, workspaceId, host, tab, navigation }:
         ? (agentId) => navigationRef.current?.openAgent({ agentId })
         : undefined,
     });
-  }, [panelNode, quoteSurface, workspaceId, Boolean(navigation)]);
+  }, [panelNode, quoteSurface, workspaceId, root, Boolean(navigation)]);
 
   const maxTreeWidth =
     contentWidth > 0

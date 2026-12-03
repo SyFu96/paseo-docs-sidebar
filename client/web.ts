@@ -662,6 +662,11 @@ interface QuoteButton extends QuoteElement {
   disabled: boolean;
 }
 
+interface QuoteSelect extends QuoteElement {
+  value: string;
+  disabled: boolean;
+}
+
 interface QuoteShadow {
   innerHTML: string;
   querySelector(selector: string): QuoteElement | null;
@@ -709,13 +714,33 @@ interface QuoteDocument {
   removeEventListener(type: string, listener: (event: QuoteEvent) => void, capture?: boolean): void;
 }
 
+interface DocMathResult {
+  text: string;
+  formulas: readonly { placeholder: string; mathml: string; display: boolean }[];
+}
+
+interface DocModelChoice {
+  provider: string;
+  providerLabel: string;
+  id: string;
+  label: string;
+}
+
 export interface DocQuoteInstallerOptions {
   /** The docs panel root. */
   container: unknown;
   /** The element whose text may be quoted, usually the preview pane. */
   surface: unknown;
   workspaceId: string;
+  /** Workspace directory, used to resolve provider models for the quote card. */
+  workspaceRoot?: string;
   getPaseo(): PluginPaseoApi;
+  /** Converts TeX math to MathML placeholders for the side chat. */
+  renderMath?(text: string): Promise<{
+    text: string;
+    formulas: readonly { placeholder: string; mathml: string; display: boolean }[];
+    warnings: readonly string[];
+  }>;
   documentPath(): string | null;
   /** Restores the last quote chat after a panel reload or app restart. */
   initialChat?: { agentId: string; title: string } | null;
@@ -806,6 +831,20 @@ button:disabled { opacity: 0.4; cursor: default; }
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
 }
+.model-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.model-label { flex: 0 0 auto; color: var(--dq-muted); font-size: 11px; }
+.model-select {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--dq-border);
+  border-radius: 6px;
+  background: var(--dq-field);
+  color: var(--dq-fg);
+  font: inherit;
+  font-size: 12px;
+}
 .footer { display: flex; align-items: center; gap: 6px; }
 .hint { flex: 1 1 auto; min-width: 0; color: var(--dq-faint); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .error { flex: 1 1 auto; min-width: 0; color: var(--dq-danger); font-size: 12px; overflow-wrap: anywhere; }
@@ -853,6 +892,23 @@ button:disabled { opacity: 0.4; cursor: default; }
   border-radius: 4px;
   background: var(--dq-field);
 }
+.md-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  line-height: 18px;
+}
+.md-table th,
+.md-table td {
+  border: 1px solid var(--dq-border);
+  padding: 4px 6px;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.md-table th { background: var(--dq-field); font-weight: 600; }
+.md-table .align-center { text-align: center; }
+.md-table .align-right { text-align: right; }
 .block { white-space: pre-wrap; overflow-wrap: anywhere; }
 .block + .block { margin-top: 8px; }
 .block.code {
@@ -899,6 +955,12 @@ const DOC_QUOTE_MARKUP = `
       <button data-action="close" class="icon-only" title="关闭" aria-label="关闭">✕</button>
     </div>
     <div class="quote"></div>
+    <div class="model-row">
+      <span class="model-label">模型</span>
+      <select class="model-select" aria-label="模型" disabled>
+        <option value="">正在加载模型…</option>
+      </select>
+    </div>
     <slot name="ask-input"></slot>
     <div class="footer">
       <span class="error" role="alert"></span>
@@ -936,12 +998,77 @@ const DOC_QUOTE_MARKUP = `
 </div>
 `;
 
-interface DocBlock {
+interface DocBlockText {
   kind: "text" | "quote" | "code";
   text: string;
 }
 
-/** Enough Markdown structure to read a reply: fences, quotes, and paragraphs. */
+interface DocBlockTable {
+  kind: "table";
+  rows: string[][];
+  aligns: Array<"left" | "center" | "right" | null>;
+}
+
+type DocBlock = DocBlockText | DocBlockTable;
+
+/** Splits a GFM pipe-table row, keeping escaped pipes inside cells. */
+function splitTableRow(line: string): string[] {
+  let value = line.trim();
+  if (value.startsWith("|")) value = value.slice(1);
+  if (value.endsWith("|") && !value.endsWith("\\|")) value = value.slice(0, -1);
+  const cells: string[] = [];
+  let current = "";
+  for (let index = 0; index < value.length; index += 1) {
+    const char = value[index]!;
+    if (char === "|" && value[index - 1] !== "\\") {
+      cells.push(current);
+      current = "";
+    } else {
+      current += char;
+    }
+  }
+  cells.push(current);
+  return cells.map((cell) => cell.replace(/\\\|/g, "|").trim());
+}
+
+/** Reads a GFM table starting at `start`; the first row is the header. */
+function readDocTable(
+  lines: readonly string[],
+  start: number,
+): { block: DocBlockTable; next: number } | null {
+  if (start + 1 >= lines.length) return null;
+  const headerLine = lines[start]!;
+  const delimiterLine = lines[start + 1]!;
+  if (!headerLine.includes("|") || !delimiterLine.includes("|")) return null;
+  const header = splitTableRow(headerLine);
+  const delimiter = splitTableRow(delimiterLine);
+  if (header.length === 0 || header.length !== delimiter.length) return null;
+  if (!delimiter.every((cell) => /^:?-{3,}:?$/.test(cell.trim()))) return null;
+
+  const aligns = delimiter.map((cell) => {
+    const value = cell.trim();
+    const left = value.startsWith(":");
+    const right = value.endsWith(":");
+    if (left && right) return "center" as const;
+    if (right) return "right" as const;
+    if (left) return "left" as const;
+    return null;
+  });
+
+  const rows = [header];
+  let index = start + 2;
+  while (index < lines.length) {
+    const line = lines[index]!;
+    if (!line.trim() || !line.includes("|")) break;
+    const cells = splitTableRow(line);
+    if (cells.length !== header.length) break;
+    rows.push(cells);
+    index += 1;
+  }
+  return { block: { kind: "table", rows, aligns }, next: index };
+}
+
+/** Enough Markdown structure to read a reply: fences, quotes, tables, and paragraphs. */
 function splitDocBlocks(text: string): DocBlock[] {
   const blocks: DocBlock[] = [];
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
@@ -960,11 +1087,20 @@ function splitDocBlocks(text: string): DocBlock[] {
       blocks.push({ kind: "code", text: body.join("\n") });
       continue;
     }
+
+    const table = readDocTable(lines, index);
+    if (table) {
+      blocks.push(table.block);
+      index = table.next;
+      continue;
+    }
+
     const kind = /^\s*>/.test(line) ? "quote" : "text";
     const body: string[] = [];
     while (index < lines.length) {
       const current = lines[index]!;
       if (/^\s*(`{3,}|~{3,})/.test(current)) break;
+      if (readDocTable(lines, index)) break;
       if ((/^\s*>/.test(current) ? "quote" : "text") !== kind) break;
       body.push(kind === "quote" ? current.replace(/^\s*> ?/, "") : current);
       index += 1;
@@ -1051,6 +1187,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
   const panel = find<QuoteElement>(".panel");
   const quotePreview = find<QuoteElement>(".quote");
   const pathLabel = find<QuoteElement>(".path");
+  const modelSelect = find<QuoteSelect>(".model-select");
   const askError = find<QuoteElement>(".card .error");
   const hint = find<QuoteElement>(".card .hint");
   const chatTitle = find<QuoteElement>(".chat-title");
@@ -1121,6 +1258,13 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
   let busy = false;
   let syncTimer = 0;
   let flashTimer = 0;
+  let mathGeneration = 0;
+  let mathCleanups: Array<() => void> = [];
+  const mathCache = new Map<string, DocMathResult>();
+  let modelChoices: DocModelChoice[] | null = null;
+  let modelLoading: Promise<void> | null = null;
+  let modelError = "";
+  let selectedModel = "";
   let drag: {
     pointerId: number;
     startX: number;
@@ -1140,6 +1284,86 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
   const setAskError = (message: string) => {
     askError.textContent = message;
   };
+
+  const addModelOption = (value: string, label: string, disabled = false) => {
+    const option = dom.createElement("option");
+    option.setAttribute("value", value);
+    option.textContent = label;
+    if (disabled) option.setAttribute("disabled", "");
+    modelSelect.appendChild(option);
+  };
+
+  const modelValue = (choice: DocModelChoice) => `${choice.provider}\u0000${choice.id}`;
+
+  const renderModelOptions = () => {
+    modelSelect.innerHTML = "";
+    addModelOption("", "跟随最近 agent 的模型");
+    if (modelChoices && modelChoices.length > 0) {
+      for (const choice of modelChoices) {
+        addModelOption(modelValue(choice), `${choice.providerLabel} · ${choice.label}`);
+      }
+      modelSelect.disabled = false;
+      const valid = modelChoices.some((choice) => modelValue(choice) === selectedModel);
+      modelSelect.value = valid ? selectedModel : "";
+      if (!valid) selectedModel = "";
+    } else {
+      modelSelect.disabled = false;
+      selectedModel = "";
+      modelSelect.value = "";
+      if (modelError) addModelOption("__error", `模型列表不可用：${modelError}`, true);
+    }
+  };
+
+  const loadModels = () => {
+    if (modelLoading || (modelChoices && modelChoices.length > 0)) return modelLoading;
+    modelSelect.innerHTML = "";
+    addModelOption("", "正在加载模型…");
+    modelSelect.disabled = true;
+    modelLoading = options
+      .getPaseo()
+      .providers.snapshot(options.workspaceRoot ? { cwd: options.workspaceRoot } : undefined)
+      .then((snapshot) => {
+        const choices: DocModelChoice[] = [];
+        for (const entry of snapshot.entries) {
+          if (entry.enabled === false) continue;
+          const providerLabel = entry.label ?? entry.provider;
+          for (const model of entry.models ?? []) {
+            if (model.isSelectable === false) continue;
+            choices.push({
+              provider: entry.provider,
+              providerLabel,
+              id: model.id,
+              label: model.label || model.id,
+            });
+          }
+        }
+        modelChoices = choices;
+        modelError = choices.length === 0 ? "没有可用模型" : "";
+        renderModelOptions();
+      })
+      .catch((cause: unknown) => {
+        modelChoices = null;
+        modelError = docQuoteMessage(cause);
+        renderModelOptions();
+      })
+      .finally(() => {
+        modelLoading = null;
+      });
+    return modelLoading;
+  };
+
+  const selectedModelChoice = (): { provider: string; model: string } | null => {
+    const separator = selectedModel.indexOf("\u0000");
+    if (separator <= 0 || separator === selectedModel.length - 1) return null;
+    return {
+      provider: selectedModel.slice(0, separator),
+      model: selectedModel.slice(separator + 1),
+    };
+  };
+
+  modelSelect.addEventListener("change", () => {
+    selectedModel = modelSelect.value;
+  });
 
   const setChatError = (message: string) => {
     chatError.textContent = message;
@@ -1343,6 +1567,9 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
   };
 
   const stopChat = () => {
+    mathGeneration += 1;
+    for (const cleanup of mathCleanups) cleanup();
+    mathCleanups = [];
     stopTimeline?.();
     stopTimeline = null;
     chat = null;
@@ -1422,6 +1649,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     askField.placeholder = "就这段内容提问，留空则请 agent 解释…";
     setAskError("");
     hint.textContent = "留空 = 请 agent 解释 · Enter 开始 · Esc 关闭";
+    void loadModels();
     applyPalette(snapshot.anchor);
     host.style.setProperty("display", "block", "important");
     place(snapshot.last, "below");
@@ -1444,11 +1672,96 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     if (last < text.length) parent.appendChild(dom.createTextNode(text.slice(last)));
   };
 
-  const renderTurns = (turns: readonly DocChatTurn[]) => {
+  const renderAssistantBox = (box: QuoteElement, text: string) => {
+    for (const block of splitDocBlocks(text)) {
+      if (block.kind === "table") {
+        const table = dom.createElement("table");
+        table.setAttribute("class", "md-table");
+        const thead = dom.createElement("thead");
+        const headerRow = dom.createElement("tr");
+        block.rows[0]!.forEach((cell, index) => {
+          const th = dom.createElement("th");
+          const align = block.aligns[index];
+          if (align) th.setAttribute("class", `align-${align}`);
+          renderInline(th, cell);
+          headerRow.appendChild(th);
+        });
+        thead.appendChild(headerRow);
+        table.appendChild(thead);
+        if (block.rows.length > 1) {
+          const tbody = dom.createElement("tbody");
+          for (const row of block.rows.slice(1)) {
+            const tr = dom.createElement("tr");
+            row.forEach((cell, index) => {
+              const td = dom.createElement("td");
+              const align = block.aligns[index];
+              if (align) td.setAttribute("class", `align-${align}`);
+              renderInline(td, cell);
+              tr.appendChild(td);
+            });
+            tbody.appendChild(tr);
+          }
+          table.appendChild(tbody);
+        }
+        box.appendChild(table);
+        continue;
+      }
+      const child = dom.createElement("div");
+      child.setAttribute("class", `block ${block.kind}`);
+      if (block.kind === "code") {
+        child.textContent = block.text;
+      } else {
+        renderInline(
+          child,
+          block.kind === "text"
+            ? block.text.replace(/^(\s*)[-*]\s+/gm, "$1• ")
+            : block.text,
+        );
+      }
+      box.appendChild(child);
+    }
+  };
+
+  const applyMath = async (
+    items: ReadonlyArray<{ box: QuoteElement; text: string }>,
+    final: boolean,
+    generation: number,
+    stick: boolean,
+  ) => {
+    if (!final || !options.renderMath || items.length === 0) return;
+    for (const item of items) {
+      if (!/\$|\\\(|\\\[/.test(item.text)) continue;
+      let rendered = mathCache.get(item.text);
+      if (!rendered) {
+        try {
+          const result = await options.renderMath(item.text);
+          rendered = { text: result.text, formulas: result.formulas };
+          mathCache.set(item.text, rendered);
+        } catch {
+          continue;
+        }
+      }
+      if (generation !== mathGeneration || !item.box.isConnected) continue;
+      item.box.innerHTML = "";
+      renderAssistantBox(item.box, rendered.text);
+      if (rendered.formulas.length > 0) {
+        const cleanup = injectMath(item.box, rendered.formulas);
+        if (cleanup) mathCleanups.push(cleanup);
+      }
+      if (stick) messages.scrollTop = messages.scrollHeight;
+    }
+  };
+
+  const renderTurns = (turns: readonly DocChatTurn[], final: boolean) => {
+    mathGeneration += 1;
+    for (const cleanup of mathCleanups) cleanup();
+    mathCleanups = [];
+    const generation = mathGeneration;
     const stick =
       messages.scrollHeight - messages.scrollTop - messages.clientHeight < 48 ||
       turns.length <= 1;
     messages.innerHTML = "";
+    const assistants: Array<{ box: QuoteElement; text: string }> = [];
     if (turns.length === 0) {
       const empty = dom.createElement("div");
       empty.setAttribute("class", "muted");
@@ -1462,26 +1775,14 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
         if (turn.role === "user") {
           box.textContent = turn.text;
         } else {
-          for (const block of splitDocBlocks(turn.text)) {
-            const child = dom.createElement("div");
-            child.setAttribute("class", `block ${block.kind}`);
-            if (block.kind === "code") {
-              child.textContent = block.text;
-            } else {
-              renderInline(
-                child,
-                block.kind === "text"
-                  ? block.text.replace(/^(\s*)[-*]\s+/gm, "$1• ")
-                  : block.text,
-              );
-            }
-            box.appendChild(child);
-          }
+          renderAssistantBox(box, turn.text);
+          assistants.push({ box, text: turn.text });
         }
         messages.appendChild(box);
       }
     }
     if (stick) messages.scrollTop = messages.scrollHeight;
+    void applyMath(assistants, final, generation, stick);
   };
 
   const openChat = () => {
@@ -1519,8 +1820,10 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     const handle = options.getPaseo().agents.ref(current.agentId);
     let cancelled = false;
     let timer: number | null = null;
+    let streaming = true;
 
     const updateRunning = (value: boolean) => {
+      streaming = value;
       setStatus(value ? "正在思考…" : "", value);
     };
 
@@ -1532,7 +1835,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
         readDocChatTurns(handle, 200).then(
           (turns) => {
             if (cancelled) return;
-            renderTurns(turns);
+            renderTurns(turns, !streaming);
           },
           (cause: unknown) => {
             if (!cancelled) setChatError(docQuoteMessage(cause));
@@ -1543,7 +1846,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
 
     readDocChatTurns(handle, 200).then(
       (turns) => {
-        if (!cancelled) renderTurns(turns);
+        if (!cancelled) renderTurns(turns, !streaming);
       },
       (cause: unknown) => {
         if (!cancelled) setChatError(docQuoteMessage(cause));
@@ -1558,6 +1861,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
         const active = agent.status === "running" || agent.status === "initializing";
         updateRunning(active);
         permission.hidden = (agent.pendingPermissions?.length ?? 0) === 0;
+        if (!active) scheduleLoad();
       })
       .catch(() => {});
 
@@ -1608,6 +1912,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
         path: current.path,
         quote,
         question,
+        selection: selectedModelChoice(),
       });
       setBusy(false);
       chat = {
@@ -1679,6 +1984,8 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     const composed = event.composedPath?.() ?? [];
     if (composed.includes(askField) || composed.includes(chatField)) return;
     if (event.target === askField || event.target === chatField) return;
+    if (composed.includes(modelSelect) || event.target === modelSelect) return;
+    if (elementOf(event.target)?.closest("select")) return;
     event.preventDefault();
   };
   const onPanelClick = (event: QuoteEvent) => {
