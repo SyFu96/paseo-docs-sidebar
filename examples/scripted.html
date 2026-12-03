@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Scripted HTML sample</title>
+    <style>
+      :root {
+        color-scheme: light;
+      }
+      body {
+        margin: 0;
+        padding: 32px;
+        background: #f6f7f9;
+        color: #1f2937;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+      .card {
+        max-width: 760px;
+        margin: 0 auto;
+        padding: 24px;
+        background: #fff;
+        border: 1px solid #e5e7eb;
+        border-radius: 12px;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 24px;
+      }
+      p {
+        margin: 0 0 16px;
+        color: #4b5563;
+        line-height: 1.5;
+      }
+      canvas {
+        display: block;
+        width: 100%;
+        height: auto;
+        border: 1px solid #e5e7eb;
+        border-radius: 8px;
+      }
+      button {
+        padding: 8px 12px;
+        border: 1px solid #d1d5db;
+        border-radius: 6px;
+        background: #fff;
+        color: #111827;
+        cursor: pointer;
+      }
+      button:hover {
+        background: #f3f4f6;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <h1>Scripted HTML sample</h1>
+      <p id="status">
+        If the chart is empty, choose <strong>Run scripts</strong> in the HTML preview. This sample
+        has no network dependencies.
+      </p>
+      <canvas id="chart" width="720" height="320" aria-label="Sample bar chart"></canvas>
+      <p style="margin-top: 16px">
+        <button id="redraw" type="button">Redraw with new values</button>
+      </p>
+    </main>
+    <script>
+      const canvas = document.getElementById("chart");
+      const ctx = canvas.getContext("2d");
+      const status = document.getElementById("status");
+      const labels = ["A", "B", "C", "D", "E", "F", "G"];
+
+      function draw(values) {
+        const width = canvas.width;
+        const height = canvas.height;
+        const pad = { top: 20, right: 20, bottom: 36, left: 44 };
+        const plotWidth = width - pad.left - pad.right;
+        const plotHeight = height - pad.top - pad.bottom;
+
+        ctx.clearRect(0, 0, width, height);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, width, height);
+
+        ctx.strokeStyle = "#e5e7eb";
+        ctx.fillStyle = "#6b7280";
+        ctx.font = "12px sans-serif";
+        ctx.textAlign = "right";
+        ctx.textBaseline = "middle";
+        for (let tick = 0; tick <= 4; tick += 1) {
+          const value = tick * 25;
+          const y = pad.top + plotHeight - (value / 100) * plotHeight;
+          ctx.beginPath();
+          ctx.moveTo(pad.left, y);
+          ctx.lineTo(width - pad.right, y);
+          ctx.stroke();
+          ctx.fillText(String(value), pad.left - 8, y);
+        }
+
+        const gap = plotWidth / values.length;
+        const barWidth = gap * 0.6;
+        values.forEach((value, index) => {
+          const x = pad.left + gap * index + (gap - barWidth) / 2;
+          const barHeight = (value / 100) * plotHeight;
+          const y = pad.top + plotHeight - barHeight;
+          ctx.fillStyle = "#0f766e";
+          ctx.fillRect(x, y, barWidth, barHeight);
+          ctx.fillStyle = "#111827";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "bottom";
+          ctx.fillText(String(value), x + barWidth / 2, y - 4);
+          ctx.fillStyle = "#6b7280";
+          ctx.textBaseline = "top";
+          ctx.fillText(labels[index], x + barWidth / 2, pad.top + plotHeight + 8);
+        });
+
+        status.textContent = "Scripts ran: the chart was drawn by inline JavaScript.";
+      }
+
+      function randomValues() {
+        return labels.map(() => 20 + Math.floor(Math.random() * 75));
+      }
+
+      draw([42, 68, 55, 81, 73, 90, 64]);
+      document.getElementById("redraw").addEventListener("click", () => {
+        draw(randomValues());
+      });
+    </script>
+  </body>
+</html>

@@ -14,6 +14,7 @@ $$
 | --- | --- |
 | Markdown | [demo.md](demo.md) |
 | HTML | [demo.html](demo.html) |
+| HTML with scripts | [scripted.html](scripted.html) |
 | Word | [demo.docx](demo.docx) |
 
 Inline image:

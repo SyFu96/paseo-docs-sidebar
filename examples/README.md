@@ -4,6 +4,7 @@ Open this folder as a Paseo workspace, then open the **Docs** tab in the explore
 
 - `demo.md`: Markdown with math, a table, inline and reference images, and links to the HTML and Word samples.
 - `demo.html`: self-contained HTML preview with inline styles and a local data image.
+- `scripted.html`: self-contained HTML with inline JavaScript. Choose **Run scripts** in the HTML preview to draw the chart and enable the Redraw button.
 - `demo.docx`: Word reading view with headings, a table, and an embedded image.
 - `very-long-file-name-for-testing-the-resizable-file-tree-in-the-docs-sidebar.md`: long name for testing the resizable file tree.
 - `assets/demo.png`: shared demo image.

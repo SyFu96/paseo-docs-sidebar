@@ -12,7 +12,7 @@ Requires Paseo 0.17.4 or later. No account, token, or external service is needed
 
 Open the command center and choose "Docs: open on the right", or pick the Docs tab from the explorer's new-tab menu.
 
-The repository's `examples/` folder contains a small sample workspace for Markdown, HTML, and Word previews.
+The repository's `examples/` folder contains a small sample workspace for Markdown, HTML, and Word previews, including a scripted HTML sample for the Run scripts opt-in.
 
 ## Data and limits
 
