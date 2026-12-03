@@ -662,8 +662,9 @@ interface QuoteButton extends QuoteElement {
   disabled: boolean;
 }
 
-interface QuoteSelect extends QuoteElement {
+interface QuoteInput extends QuoteElement {
   value: string;
+  placeholder: string;
   disabled: boolean;
 }
 
@@ -724,6 +725,8 @@ interface DocModelChoice {
   providerLabel: string;
   id: string;
   label: string;
+  thinking: ReadonlyArray<{ id: string; label: string; isDefault?: boolean }>;
+  defaultThinking: string;
 }
 
 export interface DocQuoteInstallerOptions {
@@ -833,18 +836,53 @@ button:disabled { opacity: 0.4; cursor: default; }
 }
 .model-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .model-label { flex: 0 0 auto; color: var(--dq-muted); font-size: 11px; }
-.model-select {
+.model-trigger {
   flex: 1 1 auto;
   min-width: 0;
-  height: 28px;
-  padding: 0 6px;
+  height: 30px;
+  justify-content: space-between;
+  padding: 0 8px;
   border: 1px solid var(--dq-border);
   border-radius: 6px;
   background: var(--dq-field);
-  color: var(--dq-fg);
-  font: inherit;
   font-size: 12px;
+  font-weight: 400;
 }
+.model-trigger-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.model-caret { flex: 0 0 auto; color: var(--dq-muted); font-size: 10px; }
+.model-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--dq-border);
+  border-radius: 8px;
+  background: var(--dq-bg);
+}
+.model-list { max-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
+.model-group { padding: 6px 6px 3px; color: var(--dq-muted); font-size: 10.5px; font-weight: 600; }
+.model-option {
+  width: 100%;
+  justify-content: flex-start;
+  padding: 5px 7px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 400;
+  text-align: left;
+}
+.model-option[data-selected="true"] { background: var(--dq-hover); }
+.model-option-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model-empty { padding: 6px 7px; color: var(--dq-faint); font-size: 11px; }
+.thinking-row { display: flex; align-items: center; gap: 8px; padding-top: 6px; border-top: 1px solid var(--dq-border); }
+.thinking-list { display: flex; flex-wrap: wrap; gap: 4px; }
+.thinking-option {
+  padding: 3px 8px;
+  border: 1px solid var(--dq-border);
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 400;
+}
+.thinking-option[data-selected="true"] { background: var(--dq-fg); color: var(--dq-primary-fg); border-color: var(--dq-fg); }
 .footer { display: flex; align-items: center; gap: 6px; }
 .hint { flex: 1 1 auto; min-width: 0; color: var(--dq-faint); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .error { flex: 1 1 auto; min-width: 0; color: var(--dq-danger); font-size: 12px; overflow-wrap: anywhere; }
@@ -957,9 +995,18 @@ const DOC_QUOTE_MARKUP = `
     <div class="quote"></div>
     <div class="model-row">
       <span class="model-label">模型</span>
-      <select class="model-select" aria-label="模型" disabled>
-        <option value="">正在加载模型…</option>
-      </select>
+      <button data-action="model-picker" class="model-trigger" type="button">
+        <span class="model-trigger-label">跟随最近 agent 的模型</span>
+        <span class="model-caret">▾</span>
+      </button>
+    </div>
+    <div class="model-picker" hidden>
+      <slot name="model-search"></slot>
+      <div class="model-list"></div>
+      <div class="thinking-row" hidden>
+        <span class="model-label">Thinking</span>
+        <div class="thinking-list"></div>
+      </div>
     </div>
     <slot name="ask-input"></slot>
     <div class="footer">
@@ -1187,7 +1234,12 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
   const panel = find<QuoteElement>(".panel");
   const quotePreview = find<QuoteElement>(".quote");
   const pathLabel = find<QuoteElement>(".path");
-  const modelSelect = find<QuoteSelect>(".model-select");
+  const modelTrigger = find<QuoteButton>('button[data-action="model-picker"]');
+  const modelTriggerLabel = find<QuoteElement>(".model-trigger-label");
+  const modelPicker = find<QuoteElement>(".model-picker");
+  const modelList = find<QuoteElement>(".model-list");
+  const thinkingRow = find<QuoteElement>(".thinking-row");
+  const thinkingList = find<QuoteElement>(".thinking-list");
   const askError = find<QuoteElement>(".card .error");
   const hint = find<QuoteElement>(".card .hint");
   const chatTitle = find<QuoteElement>(".chat-title");
@@ -1206,6 +1258,13 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
   chatField.setAttribute("slot", "chat-input");
   chatField.setAttribute("spellcheck", "false");
   chatField.setAttribute("aria-label", "继续追问");
+  const modelSearch = dom.createElement("input") as QuoteInput;
+  modelSearch.setAttribute("slot", "model-search");
+  modelSearch.setAttribute("type", "text");
+  modelSearch.setAttribute("autocomplete", "off");
+  modelSearch.setAttribute("spellcheck", "false");
+  modelSearch.setAttribute("aria-label", "搜索模型");
+  modelSearch.placeholder = "搜索 provider 或模型…";
 
   const styleField = (field: QuoteTextArea, rows: number) => {
     field.rows = rows;
@@ -1245,10 +1304,30 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
   ] as const) {
     chatField.style.setProperty(property, value, "important");
   }
+  for (const [property, value] of [
+    ["all", "unset"],
+    ["display", "block"],
+    ["box-sizing", "border-box"],
+    ["width", "100%"],
+    ["height", "28px"],
+    ["padding", "0 8px"],
+    ["border", "1px solid var(--dq-border)"],
+    ["border-radius", "6px"],
+    ["background", "var(--dq-field)"],
+    ["color", "var(--dq-fg)"],
+    ["font-family", "var(--dq-font)"],
+    ["font-size", "12px"],
+    ["user-select", "text"],
+    ["-webkit-user-select", "text"],
+    ["cursor", "text"],
+  ] as const) {
+    modelSearch.style.setProperty(property, value, "important");
+  }
   askField.placeholder = "就这段内容提问，留空则请 agent 解释…";
   chatField.placeholder = "继续追问…";
   host.appendChild(askField);
   host.appendChild(chatField);
+  host.appendChild(modelSearch);
   dom.body.appendChild(host);
 
   let mode: DocQuoteMode = "hidden";
@@ -1265,6 +1344,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
   let modelLoading: Promise<void> | null = null;
   let modelError = "";
   let selectedModel = "";
+  let selectedThinking = "";
   let drag: {
     pointerId: number;
     startX: number;
@@ -1285,40 +1365,145 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     askError.textContent = message;
   };
 
-  const addModelOption = (value: string, label: string, disabled = false) => {
-    const option = dom.createElement("option");
-    option.setAttribute("value", value);
-    option.textContent = label;
-    if (disabled) option.setAttribute("disabled", "");
-    modelSelect.appendChild(option);
+  const modelValue = (choice: DocModelChoice) => `${choice.provider}\u001F${choice.id}`;
+
+  const updateModelTrigger = () => {
+    const choice = selectedModel
+      ? modelChoices?.find((item) => modelValue(item) === selectedModel)
+      : null;
+    modelTriggerLabel.textContent = choice
+      ? `${choice.providerLabel} · ${choice.label}`
+      : "跟随最近 agent 的模型";
   };
 
-  const modelValue = (choice: DocModelChoice) => `${choice.provider}\u0000${choice.id}`;
+  const filteredModelChoices = () => {
+    const query = modelSearch.value.trim().toLowerCase();
+    if (!query) return modelChoices ?? [];
+    return (modelChoices ?? []).filter((choice) =>
+      `${choice.providerLabel} ${choice.label}`.toLowerCase().includes(query),
+    );
+  };
 
-  const renderModelOptions = () => {
-    modelSelect.innerHTML = "";
-    addModelOption("", "跟随最近 agent 的模型");
-    if (modelChoices && modelChoices.length > 0) {
-      for (const choice of modelChoices) {
-        addModelOption(modelValue(choice), `${choice.providerLabel} · ${choice.label}`);
-      }
-      modelSelect.disabled = false;
-      const valid = modelChoices.some((choice) => modelValue(choice) === selectedModel);
-      modelSelect.value = valid ? selectedModel : "";
-      if (!valid) selectedModel = "";
-    } else {
-      modelSelect.disabled = false;
-      selectedModel = "";
-      modelSelect.value = "";
-      if (modelError) addModelOption("__error", `模型列表不可用：${modelError}`, true);
+  const renderThinking = () => {
+    thinkingList.innerHTML = "";
+    const choice = selectedModel
+      ? modelChoices?.find((item) => modelValue(item) === selectedModel)
+      : null;
+    if (!choice || choice.thinking.length === 0) {
+      thinkingRow.hidden = true;
+      return;
     }
+    thinkingRow.hidden = false;
+    for (const option of choice.thinking) {
+      const chip = dom.createElement("button");
+      chip.setAttribute("type", "button");
+      chip.setAttribute("class", "thinking-option");
+      chip.setAttribute("data-thinking", option.id);
+      if (option.id === selectedThinking) chip.setAttribute("data-selected", "true");
+      chip.textContent = option.label;
+      thinkingList.appendChild(chip);
+    }
+  };
+
+  const renderModelList = () => {
+    modelList.innerHTML = "";
+    const defaultOption = dom.createElement("button");
+    defaultOption.setAttribute("type", "button");
+    defaultOption.setAttribute("class", "model-option");
+    defaultOption.setAttribute("data-model-value", "");
+    if (!selectedModel) defaultOption.setAttribute("data-selected", "true");
+    const defaultLabel = dom.createElement("span");
+    defaultLabel.setAttribute("class", "model-option-label");
+    defaultLabel.textContent = "跟随最近 agent 的模型";
+    defaultOption.appendChild(defaultLabel);
+    modelList.appendChild(defaultOption);
+
+    if (!modelChoices) {
+      const empty = dom.createElement("div");
+      empty.setAttribute("class", "model-empty");
+      empty.textContent = modelError
+        ? `模型列表不可用：${modelError}`
+        : "正在加载模型…";
+      modelList.appendChild(empty);
+      return;
+    }
+
+    const query = modelSearch.value.trim().toLowerCase();
+    const filtered = filteredModelChoices();
+    if (filtered.length === 0) {
+      const empty = dom.createElement("div");
+      empty.setAttribute("class", "model-empty");
+      empty.textContent = query ? "没有匹配的模型" : "没有可用模型";
+      modelList.appendChild(empty);
+      return;
+    }
+
+    const groups = new Map<string, DocModelChoice[]>();
+    for (const choice of filtered) {
+      const group = groups.get(choice.provider);
+      if (group) group.push(choice);
+      else groups.set(choice.provider, [choice]);
+    }
+    for (const choices of groups.values()) {
+      const header = dom.createElement("div");
+      header.setAttribute("class", "model-group");
+      header.textContent = choices[0]!.providerLabel;
+      modelList.appendChild(header);
+      for (const choice of choices) {
+        const option = dom.createElement("button");
+        option.setAttribute("type", "button");
+        option.setAttribute("class", "model-option");
+        option.setAttribute("data-model-value", modelValue(choice));
+        if (selectedModel === modelValue(choice)) option.setAttribute("data-selected", "true");
+        const label = dom.createElement("span");
+        label.setAttribute("class", "model-option-label");
+        label.textContent = choice.label;
+        option.appendChild(label);
+        modelList.appendChild(option);
+      }
+    }
+  };
+
+  const closeModelPicker = () => {
+    modelPicker.hidden = true;
+  };
+
+  const openModelPicker = () => {
+    modelPicker.hidden = false;
+    renderModelList();
+    renderThinking();
+    updateModelTrigger();
+    void loadModels();
+    modelSearch.focus({ preventScroll: true });
+  };
+
+  const toggleModelPicker = () => {
+    if (modelPicker.hidden) openModelPicker();
+    else closeModelPicker();
+  };
+
+  const chooseModel = (value: string) => {
+    const choice = value
+      ? modelChoices?.find((item) => modelValue(item) === value)
+      : null;
+    selectedModel = choice ? value : "";
+    selectedThinking = choice
+      ? (choice.defaultThinking || choice.thinking[0]?.id || "")
+      : "";
+    updateModelTrigger();
+    renderModelList();
+    renderThinking();
+  };
+
+  const chooseThinking = (id: string) => {
+    selectedThinking = id;
+    renderThinking();
   };
 
   const loadModels = () => {
     if (modelLoading || (modelChoices && modelChoices.length > 0)) return modelLoading;
-    modelSelect.innerHTML = "";
-    addModelOption("", "正在加载模型…");
-    modelSelect.disabled = true;
+    modelError = "";
+    if (!modelPicker.hidden) renderModelList();
     modelLoading = options
       .getPaseo()
       .providers.snapshot(options.workspaceRoot ? { cwd: options.workspaceRoot } : undefined)
@@ -1329,22 +1514,43 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
           const providerLabel = entry.label ?? entry.provider;
           for (const model of entry.models ?? []) {
             if (model.isSelectable === false) continue;
+            const thinking = (model.thinkingOptions ?? []).map((option) => ({
+              id: option.id,
+              label: option.label,
+              isDefault: option.isDefault,
+            }));
             choices.push({
               provider: entry.provider,
               providerLabel,
               id: model.id,
               label: model.label || model.id,
+              thinking,
+              defaultThinking:
+                model.defaultThinkingOptionId ??
+                thinking.find((option) => option.isDefault)?.id ??
+                thinking[0]?.id ??
+                "",
             });
           }
         }
         modelChoices = choices;
         modelError = choices.length === 0 ? "没有可用模型" : "";
-        renderModelOptions();
+        if (selectedModel && !choices.some((choice) => modelValue(choice) === selectedModel)) {
+          selectedModel = "";
+          selectedThinking = "";
+        }
+        updateModelTrigger();
+        renderThinking();
+        if (!modelPicker.hidden) renderModelList();
       })
       .catch((cause: unknown) => {
         modelChoices = null;
         modelError = docQuoteMessage(cause);
-        renderModelOptions();
+        selectedModel = "";
+        selectedThinking = "";
+        updateModelTrigger();
+        renderThinking();
+        if (!modelPicker.hidden) renderModelList();
       })
       .finally(() => {
         modelLoading = null;
@@ -1352,17 +1558,36 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     return modelLoading;
   };
 
-  const selectedModelChoice = (): { provider: string; model: string } | null => {
-    const separator = selectedModel.indexOf("\u0000");
+  const selectedModelChoice = (): {
+    provider: string;
+    model: string;
+    thinkingOptionId?: string;
+  } | null => {
+    const separator = selectedModel.indexOf("\u001F");
     if (separator <= 0 || separator === selectedModel.length - 1) return null;
     return {
       provider: selectedModel.slice(0, separator),
       model: selectedModel.slice(separator + 1),
+      thinkingOptionId: selectedThinking || undefined,
     };
   };
 
-  modelSelect.addEventListener("change", () => {
-    selectedModel = modelSelect.value;
+  modelSearch.addEventListener("input", () => {
+    if (!modelPicker.hidden) renderModelList();
+  });
+  modelSearch.addEventListener("keydown", (event: QuoteEvent) => {
+    if (event.isComposing) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeModelPicker();
+      return;
+    }
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    event.stopPropagation();
+    const first = filteredModelChoices()[0];
+    chooseModel(first ? modelValue(first) : "");
   });
 
   const setChatError = (message: string) => {
@@ -1618,6 +1843,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     win.clearTimeout(flashTimer);
     drag = null;
     panel.removeAttribute("data-dragging");
+    closeModelPicker();
     stopChat();
     setMode("hidden");
     snapshot = null;
@@ -1649,6 +1875,8 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     askField.placeholder = "就这段内容提问，留空则请 agent 解释…";
     setAskError("");
     hint.textContent = "留空 = 请 agent 解释 · Enter 开始 · Esc 关闭";
+    closeModelPicker();
+    updateModelTrigger();
     void loadModels();
     applyPalette(snapshot.anchor);
     host.style.setProperty("display", "block", "important");
@@ -1900,6 +2128,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
   const startChat = async () => {
     const current = snapshot;
     if (!current || busy) return;
+    closeModelPicker();
     const quote = formatDocQuote(current.source);
     if (!quote) return;
     const question = askField.value;
@@ -1973,6 +2202,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     else if (action === "minimize") minimize();
     else if (action === "restore") restoreChat();
     else if (action === "discard") discardChat();
+    else if (action === "model-picker") toggleModelPicker();
     else if (action === "back") backToBar();
     else if (action === "start") void startChat();
     else if (action === "send") void sendChat();
@@ -1984,8 +2214,8 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     const composed = event.composedPath?.() ?? [];
     if (composed.includes(askField) || composed.includes(chatField)) return;
     if (event.target === askField || event.target === chatField) return;
-    if (composed.includes(modelSelect) || event.target === modelSelect) return;
-    if (elementOf(event.target)?.closest("select")) return;
+    if (composed.includes(modelSearch) || event.target === modelSearch) return;
+    if (elementOf(event.target)?.closest(".model-picker, .model-row")) return;
     event.preventDefault();
   };
   const onPanelClick = (event: QuoteEvent) => {
@@ -1993,9 +2223,21 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     const action = target?.getAttribute("data-action");
     if (action && !target!.disabled) runAction(action);
   };
+  const onModelListClick = (event: QuoteEvent) => {
+    const target = elementOf(event.target)?.closest("[data-model-value]");
+    const value = target?.getAttribute("data-model-value");
+    if (typeof value === "string") chooseModel(value);
+  };
+  const onThinkingClick = (event: QuoteEvent) => {
+    const target = elementOf(event.target)?.closest("[data-thinking]");
+    const id = target?.getAttribute("data-thinking");
+    if (id) chooseThinking(id);
+  };
   panel.addEventListener("mousedown", onPanelPointerDown);
   panel.addEventListener("pointerdown", onDragStart);
   panel.addEventListener("click", onPanelClick);
+  modelList.addEventListener("click", onModelListClick);
+  thinkingList.addEventListener("click", onThinkingClick);
   dom.addEventListener("pointermove", onDragMove, true);
   dom.addEventListener("pointerup", onDragEnd, true);
   dom.addEventListener("pointercancel", onDragEnd, true);
@@ -2049,6 +2291,16 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
 
   const inside = (event: QuoteEvent) => event.target !== null && host.contains(event.target);
   const onPointerDown = (event: QuoteEvent) => {
+    if (!modelPicker.hidden) {
+      const composed = event.composedPath?.() ?? [];
+      if (
+        !composed.includes(modelPicker) &&
+        !composed.includes(modelSearch) &&
+        !composed.includes(modelTrigger)
+      ) {
+        closeModelPicker();
+      }
+    }
     if (inside(event) || mode === "hidden") return;
     if (mode === "ask" && askField.value.trim()) return;
     if (mode === "chat" || mode === "chip") return;
@@ -2119,6 +2371,8 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     panel.removeEventListener("mousedown", onPanelPointerDown);
     panel.removeEventListener("pointerdown", onDragStart);
     panel.removeEventListener("click", onPanelClick);
+    modelList.removeEventListener("click", onModelListClick);
+    thinkingList.removeEventListener("click", onThinkingClick);
     askField.removeEventListener("keydown", onAskKeyDown);
     chatField.removeEventListener("keydown", onChatKeyDown);
     chatField.removeEventListener("input", updateSend);

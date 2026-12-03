@@ -91,7 +91,11 @@ export async function startDocSideChat(
     path: string;
     quote: string;
     question: string;
-    selection?: { provider: string; model: string } | null;
+    selection?: {
+      provider: string;
+      model: string;
+      thinkingOptionId?: string;
+    } | null;
   },
 ): Promise<{ agentId: string; workspaceId: string }> {
   const target = await findRecentAgent(paseo, input.workspaceId);
@@ -116,7 +120,9 @@ export async function startDocSideChat(
       provider: model ? `${provider}/${model}` : provider,
       // An explicit model may belong to another provider; its modes and thinking options differ.
       modeId: selection ? undefined : (target?.currentModeId ?? undefined),
-      thinkingOptionId: selection ? undefined : (target?.thinkingOptionId ?? undefined),
+      thinkingOptionId: selection
+        ? (selection.thinkingOptionId ?? undefined)
+        : (target?.thinkingOptionId ?? undefined),
       systemPrompt: buildDocChatSystemPrompt({
         path: input.path,
         quote,
