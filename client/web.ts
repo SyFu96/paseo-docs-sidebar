@@ -890,8 +890,10 @@ button:disabled { opacity: 0.4; cursor: default; }
 .error:not(:empty) + .hint { display: none; }
 .primary { background: var(--dq-fg); color: var(--dq-primary-fg); }
 .primary:hover:not(:disabled) { background: var(--dq-fg); opacity: 0.88; }
-.chat { display: none; flex-direction: column; width: min(440px, calc(100vw - 16px)); max-height: min(560px, calc(100vh - 32px)); }
+.chat { display: none; position: relative; flex-direction: column; width: min(440px, calc(100vw - 16px)); max-height: min(560px, calc(100vh - 32px)); }
 .panel[data-mode="chat"] .chat { display: flex; }
+.chat[data-resized="true"] { max-height: none; }
+.chat[data-resized="true"] .messages { max-height: none; }
 .chat .head { padding: 8px 10px; border-bottom: 1px solid var(--dq-border); }
 .dot { width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; background: var(--dq-accent); }
 .dot.running { animation: dq-pulse 1.1s ease-in-out infinite; }
@@ -974,7 +976,29 @@ button:disabled { opacity: 0.4; cursor: default; }
   background: var(--dq-field);
 }
 .permission-text { flex: 1 1 auto; min-width: 0; color: var(--dq-muted); font-size: 12px; }
-.composer { display: flex; align-items: flex-end; gap: 8px; padding: 8px 10px 10px; border-top: 1px solid var(--dq-border); }
+.composer { display: flex; align-items: flex-end; gap: 8px; padding: 8px 20px 10px 10px; border-top: 1px solid var(--dq-border); }
+.resize-handle {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 16px;
+  height: 16px;
+  cursor: nwse-resize;
+  z-index: 2;
+}
+.resize-handle::after {
+  content: "";
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid var(--dq-faint);
+  border-bottom: 2px solid var(--dq-faint);
+  border-radius: 0 0 2px 0;
+  opacity: 0.7;
+}
+.panel[data-resizing="true"], .panel[data-resizing="true"] * { cursor: nwse-resize !important; }
 `;
 
 const DOC_QUOTE_MARKUP = `
@@ -1034,6 +1058,7 @@ const DOC_QUOTE_MARKUP = `
       <slot name="chat-input"></slot>
       <button data-action="send" class="primary" disabled>发送</button>
     </div>
+    <div class="resize-handle" data-resize-handle title="拖动调整大小" aria-hidden="true"></div>
   </div>
   <div class="restore">
     <button data-action="restore" class="restore-main" title="恢复文档对话">
@@ -1245,10 +1270,12 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
   const chatTitle = find<QuoteElement>(".chat-title");
   const chatStatus = find<QuoteElement>(".chat-status");
   const chatError = find<QuoteElement>(".chat-error");
+  const chatBody = find<QuoteElement>(".chat");
   const messages = find<QuoteElement>(".messages");
   const permission = find<QuoteElement>(".permission");
   const dot = find<QuoteElement>(".dot");
   const restoreTitle = find<QuoteElement>(".restore-title");
+  const resizeHandle = find<QuoteElement>("[data-resize-handle]");
 
   const askField = dom.createElement("textarea");
   askField.setAttribute("slot", "ask-input");
@@ -1354,6 +1381,16 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     width: number;
     height: number;
     header: QuoteElement;
+  } | null = null;
+  let resize: {
+    pointerId: number;
+    startX: number;
+    startY: number;
+    width: number;
+    height: number;
+    left: number;
+    top: number;
+    handle: QuoteElement;
   } | null = null;
 
   const setMode = (next: DocQuoteMode) => {
@@ -1735,6 +1772,77 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     panel.removeAttribute("data-dragging");
   };
 
+  const MIN_CHAT_WIDTH = 320;
+  const MIN_CHAT_HEIGHT = 240;
+
+  const onResizeStart = (event: QuoteEvent) => {
+    const target = elementOf(event.target);
+    if (!target?.closest("[data-resize-handle]")) return;
+    if (event.clientX === undefined || event.clientY === undefined) return;
+    const box = chatBody.getBoundingClientRect();
+    const hostBox = host.getBoundingClientRect();
+    chatBody.setAttribute("data-resized", "true");
+    chatBody.style.setProperty("width", `${Math.round(box.width)}px`, "important");
+    chatBody.style.setProperty("height", `${Math.round(box.height)}px`, "important");
+    resize = {
+      pointerId: event.pointerId ?? -1,
+      startX: event.clientX,
+      startY: event.clientY,
+      width: box.width,
+      height: box.height,
+      left: hostBox.left,
+      top: hostBox.top,
+      handle: resizeHandle,
+    };
+    drag = null;
+    panel.removeAttribute("data-dragging");
+    panel.setAttribute("data-resizing", "true");
+    event.preventDefault();
+    event.stopPropagation();
+    try {
+      if (resize.pointerId >= 0) resizeHandle.setPointerCapture?.(resize.pointerId);
+    } catch {
+      // Pointer capture is best-effort; the document listeners still receive the resize.
+    }
+  };
+
+  const onResizeMove = (event: QuoteEvent) => {
+    if (!resize) return;
+    if (resize.pointerId >= 0 && event.pointerId !== undefined && event.pointerId !== resize.pointerId) {
+      return;
+    }
+    if (event.clientX === undefined || event.clientY === undefined) return;
+    event.preventDefault();
+    const maxWidth = Math.max(MIN_CHAT_WIDTH, win.innerWidth - resize.left - 8);
+    const maxHeight = Math.max(MIN_CHAT_HEIGHT, win.innerHeight - resize.top - 8);
+    const width = clampQuote(
+      resize.width + event.clientX - resize.startX,
+      MIN_CHAT_WIDTH,
+      maxWidth,
+    );
+    const height = clampQuote(
+      resize.height + event.clientY - resize.startY,
+      MIN_CHAT_HEIGHT,
+      maxHeight,
+    );
+    chatBody.style.setProperty("width", `${Math.round(width)}px`, "important");
+    chatBody.style.setProperty("height", `${Math.round(height)}px`, "important");
+  };
+
+  const onResizeEnd = (event: QuoteEvent) => {
+    if (!resize) return;
+    if (resize.pointerId >= 0 && event.pointerId !== undefined && event.pointerId !== resize.pointerId) {
+      return;
+    }
+    try {
+      if (resize.pointerId >= 0) resize.handle.releasePointerCapture?.(resize.pointerId);
+    } catch {
+      // The capture may already be gone after pointercancel.
+    }
+    resize = null;
+    panel.removeAttribute("data-resizing");
+  };
+
   const codeLanguage = (block: QuoteElement | null): string | null => {
     if (!block) return null;
     const direct =
@@ -1842,7 +1950,9 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
   const hide = () => {
     win.clearTimeout(flashTimer);
     drag = null;
+    resize = null;
     panel.removeAttribute("data-dragging");
+    panel.removeAttribute("data-resizing");
     closeModelPicker();
     stopChat();
     setMode("hidden");
@@ -2238,9 +2348,13 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
   panel.addEventListener("click", onPanelClick);
   modelList.addEventListener("click", onModelListClick);
   thinkingList.addEventListener("click", onThinkingClick);
+  resizeHandle.addEventListener("pointerdown", onResizeStart);
   dom.addEventListener("pointermove", onDragMove, true);
   dom.addEventListener("pointerup", onDragEnd, true);
   dom.addEventListener("pointercancel", onDragEnd, true);
+  dom.addEventListener("pointermove", onResizeMove, true);
+  dom.addEventListener("pointerup", onResizeEnd, true);
+  dom.addEventListener("pointercancel", onResizeEnd, true);
 
   const onAskKeyDown = (event: QuoteEvent) => {
     if (event.isComposing) return;
@@ -2331,6 +2445,17 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     if (Math.abs(top - box.top) >= 1) {
       host.style.setProperty("top", `${Math.round(top)}px`, "important");
     }
+    if (mode === "chat" && chatBody.getAttribute("data-resized") === "true") {
+      const current = host.getBoundingClientRect();
+      const width = Math.min(chatBody.offsetWidth, Math.max(MIN_CHAT_WIDTH, win.innerWidth - current.left - 8));
+      const height = Math.min(chatBody.offsetHeight, Math.max(MIN_CHAT_HEIGHT, win.innerHeight - current.top - 8));
+      if (width !== chatBody.offsetWidth) {
+        chatBody.style.setProperty("width", `${Math.round(width)}px`, "important");
+      }
+      if (height !== chatBody.offsetHeight) {
+        chatBody.style.setProperty("height", `${Math.round(height)}px`, "important");
+      }
+    }
   };
   const onViewportChange = () => {
     if (mode === "bar") scheduleSync();
@@ -2356,6 +2481,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
 
   return () => {
     drag = null;
+    resize = null;
     stopChat();
     win.clearTimeout(syncTimer);
     win.clearTimeout(flashTimer);
@@ -2364,6 +2490,9 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     dom.removeEventListener("pointermove", onDragMove, true);
     dom.removeEventListener("pointerup", onDragEnd, true);
     dom.removeEventListener("pointercancel", onDragEnd, true);
+    dom.removeEventListener("pointermove", onResizeMove, true);
+    dom.removeEventListener("pointerup", onResizeEnd, true);
+    dom.removeEventListener("pointercancel", onResizeEnd, true);
     dom.removeEventListener("keyup", onKeyUp, true);
     dom.removeEventListener("selectionchange", onSelectionChange);
     win.removeEventListener("scroll", onViewportChange, true);
@@ -2373,6 +2502,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     panel.removeEventListener("click", onPanelClick);
     modelList.removeEventListener("click", onModelListClick);
     thinkingList.removeEventListener("click", onThinkingClick);
+    resizeHandle.removeEventListener("pointerdown", onResizeStart);
     askField.removeEventListener("keydown", onAskKeyDown);
     chatField.removeEventListener("keydown", onChatKeyDown);
     chatField.removeEventListener("input", updateSend);
