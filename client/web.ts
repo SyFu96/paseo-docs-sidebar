@@ -1,4 +1,15 @@
+import type { PluginPaseoApi } from "@getpaseo/plugin/client";
+import { copyText } from "@getpaseo/plugin/client/ui";
 import { Platform } from "react-native";
+import {
+  fileName,
+  formatDocQuote,
+  readDocChatTurns,
+  sendDocChatMessage,
+  startDocSideChat,
+  type DocChatTurn,
+  type DocQuoteSource,
+} from "./doc-quote";
 
 // The plugin typechecks without the DOM library, so declare only what this module uses.
 declare const Blob: {
@@ -567,5 +578,1056 @@ export function injectMath(
   return () => {
     observer?.disconnect();
     reset();
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Document quote: a selection bar and a small side-chat window.
+//
+// Web and desktop only. Like the zoom/find helpers above, this touches the host DOM directly;
+// the typecheck has no DOM library, so it declares only the shapes this feature uses.
+
+interface QuoteWindow {
+  readonly innerWidth: number;
+  readonly innerHeight: number;
+  getSelection(): QuoteSelection | null;
+  getComputedStyle(element: QuoteElement): QuoteStyle;
+  addEventListener(type: string, listener: (event: QuoteEvent) => void, capture?: boolean): void;
+  removeEventListener(type: string, listener: (event: QuoteEvent) => void, capture?: boolean): void;
+  setTimeout(callback: () => void, ms: number): number;
+  clearTimeout(handle: number): void;
+}
+
+interface QuoteEvent {
+  readonly target: QuoteNode | null;
+  readonly button?: number;
+  readonly key?: string;
+  readonly shiftKey?: boolean;
+  readonly ctrlKey?: boolean;
+  readonly metaKey?: boolean;
+  readonly altKey?: boolean;
+  readonly isComposing?: boolean;
+  preventDefault(): void;
+  stopPropagation(): void;
+  composedPath?(): QuoteNode[];
+}
+
+interface QuoteStyle {
+  color?: string;
+  backgroundColor?: string;
+  fontFamily?: string;
+}
+
+interface QuoteNode {
+  readonly nodeType: number;
+  readonly nodeValue?: string | null;
+  readonly parentElement: QuoteElement | null;
+  readonly parentNode: QuoteNode | null;
+  readonly isConnected: boolean;
+  addEventListener(type: string, listener: (event: QuoteEvent) => void, capture?: boolean): void;
+  removeEventListener(type: string, listener: (event: QuoteEvent) => void, capture?: boolean): void;
+  contains(node: QuoteNode | null): boolean;
+}
+
+interface QuoteElement extends QuoteNode {
+  readonly tagName?: string;
+  readonly style: { setProperty(name: string, value: string, priority?: string): void };
+  innerHTML: string;
+  textContent: string | null;
+  hidden: boolean;
+  readonly offsetWidth: number;
+  readonly offsetHeight: number;
+  scrollTop: number;
+  readonly scrollHeight: number;
+  readonly clientHeight: number;
+  closest(selector: string): QuoteElement | null;
+  querySelector(selector: string): QuoteElement | null;
+  setAttribute(name: string, value: string): void;
+  getAttribute(name: string): string | null;
+  appendChild<Child extends QuoteNode>(child: Child): Child;
+  remove(): void;
+  focus(options?: { preventScroll?: boolean }): void;
+  getClientRects(): ArrayLike<QuoteRect>;
+  getBoundingClientRect(): QuoteRect;
+  attachShadow(init: { mode: "open" }): QuoteShadow;
+}
+
+interface QuoteButton extends QuoteElement {
+  disabled: boolean;
+}
+
+interface QuoteShadow {
+  innerHTML: string;
+  querySelector(selector: string): QuoteElement | null;
+}
+
+interface QuoteTextArea extends QuoteElement {
+  value: string;
+  placeholder: string;
+  rows: number;
+  readOnly: boolean;
+  disabled: boolean;
+  setSelectionRange(start: number, end: number): void;
+}
+
+interface QuoteRect {
+  readonly top: number;
+  readonly left: number;
+  readonly right: number;
+  readonly bottom: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+interface QuoteRange {
+  readonly startContainer: QuoteNode;
+  readonly endContainer: QuoteNode;
+  readonly commonAncestorContainer: QuoteNode;
+  getClientRects(): ArrayLike<QuoteRect>;
+  getBoundingClientRect(): QuoteRect;
+}
+
+interface QuoteSelection {
+  readonly isCollapsed: boolean;
+  readonly rangeCount: number;
+  getRangeAt(index: number): QuoteRange;
+  toString(): string;
+}
+
+interface QuoteDocument {
+  readonly body: QuoteElement;
+  createElement(tag: string): QuoteElement;
+  createElement(tag: "textarea"): QuoteTextArea;
+  createTextNode(text: string): QuoteNode;
+  addEventListener(type: string, listener: (event: QuoteEvent) => void, capture?: boolean): void;
+  removeEventListener(type: string, listener: (event: QuoteEvent) => void, capture?: boolean): void;
+}
+
+export interface DocQuoteInstallerOptions {
+  /** The docs panel root. */
+  container: unknown;
+  /** The element whose text may be quoted, usually the preview pane. */
+  surface: unknown;
+  workspaceId: string;
+  getPaseo(): PluginPaseoApi;
+  documentPath(): string | null;
+  /** Opens the child agent as a normal tab, when the host supports navigation. */
+  openAgent?(agentId: string): void;
+}
+
+interface DocSelectionSnapshot {
+  source: DocQuoteSource;
+  path: string;
+  first: QuoteRect;
+  last: QuoteRect;
+  anchor: QuoteElement;
+}
+
+type DocQuoteMode = "hidden" | "bar" | "ask" | "chat";
+
+const DOC_QUOTE_ICON = {
+  quote:
+    '<path d="M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/><path d="M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/>',
+  copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+} as const;
+
+function docQuoteIcon(paths: string): string {
+  return `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+}
+
+const DOC_QUOTE_STYLE = `
+:host { all: initial; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+.panel {
+  font-family: var(--dq-font);
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--dq-fg);
+  background: var(--dq-bg);
+  border: 1px solid var(--dq-border);
+  border-radius: 10px;
+  box-shadow: var(--dq-shadow);
+  user-select: none;
+  -webkit-user-select: none;
+  overflow: hidden;
+}
+.bar { display: none; align-items: center; gap: 2px; padding: 3px; }
+.panel[data-mode="bar"] .bar { display: flex; }
+button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 5px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+button:hover:not(:disabled) { background: var(--dq-hover); }
+button:disabled { opacity: 0.4; cursor: default; }
+.icon-only { padding: 5px 7px; }
+.divider { width: 1px; align-self: stretch; margin: 4px 2px; background: var(--dq-border); }
+.card { display: none; flex-direction: column; gap: 8px; width: min(460px, calc(100vw - 16px)); padding: 10px; }
+.panel[data-mode="ask"] .card { display: flex; }
+.head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.kicker { flex: 0 0 auto; color: var(--dq-muted); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; }
+.path { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dq-faint); font-size: 11px; }
+.quote {
+  max-height: 60px;
+  overflow: hidden;
+  padding-left: 9px;
+  border-left: 2px solid var(--dq-border);
+  color: var(--dq-muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+.footer { display: flex; align-items: center; gap: 6px; }
+.hint { flex: 1 1 auto; min-width: 0; color: var(--dq-faint); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.error { flex: 1 1 auto; min-width: 0; color: var(--dq-danger); font-size: 12px; overflow-wrap: anywhere; }
+.error:empty { display: none; }
+.error:not(:empty) + .hint { display: none; }
+.primary { background: var(--dq-fg); color: var(--dq-primary-fg); }
+.primary:hover:not(:disabled) { background: var(--dq-fg); opacity: 0.88; }
+.chat { display: none; flex-direction: column; width: min(440px, calc(100vw - 16px)); max-height: min(560px, calc(100vh - 32px)); }
+.panel[data-mode="chat"] .chat { display: flex; }
+.chat .head { padding: 8px 10px; border-bottom: 1px solid var(--dq-border); }
+.dot { width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; background: var(--dq-accent); }
+.dot.running { animation: dq-pulse 1.1s ease-in-out infinite; }
+@keyframes dq-pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+.chat-status { flex: 0 0 auto; color: var(--dq-faint); font-size: 11px; }
+.link { color: var(--dq-accent); font-size: 11.5px; }
+.messages {
+  flex: 1 1 auto;
+  min-height: 72px;
+  max-height: 340px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  overflow-y: auto;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.muted { color: var(--dq-faint); font-size: 12px; }
+.msg { max-width: 100%; }
+.msg[data-role="user"] {
+  align-self: flex-end;
+  max-width: 88%;
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: var(--dq-field);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.msg[data-role="assistant"] { color: var(--dq-fg); }
+.msg strong { font-weight: 600; }
+.msg code {
+  font-family: var(--dq-mono);
+  font-size: 12px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--dq-field);
+}
+.block { white-space: pre-wrap; overflow-wrap: anywhere; }
+.block + .block { margin-top: 8px; }
+.block.code {
+  font-family: var(--dq-mono);
+  font-size: 12px;
+  line-height: 17px;
+  padding: 7px 8px;
+  border-radius: 6px;
+  background: var(--dq-field);
+}
+.block.quote { color: var(--dq-muted); padding-left: 8px; border-left: 2px solid var(--dq-border); }
+.chat-error { padding: 0 10px 6px; color: var(--dq-danger); font-size: 12px; overflow-wrap: anywhere; }
+.chat-error:empty { display: none; }
+.permission {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-top: 1px solid var(--dq-border);
+  background: var(--dq-field);
+}
+.permission-text { flex: 1 1 auto; min-width: 0; color: var(--dq-muted); font-size: 12px; }
+.composer { display: flex; align-items: flex-end; gap: 8px; padding: 8px 10px 10px; border-top: 1px solid var(--dq-border); }
+`;
+
+const DOC_QUOTE_MARKUP = `
+<style>${DOC_QUOTE_STYLE}</style>
+<div class="panel" data-mode="bar">
+  <div class="bar" role="toolbar" aria-label="文档选区">
+    <button data-action="ask">${docQuoteIcon(DOC_QUOTE_ICON.quote)}引用提问</button>
+    <button data-action="copy" class="icon-only" title="复制引用" aria-label="复制引用">${docQuoteIcon(DOC_QUOTE_ICON.copy)}</button>
+    <span class="divider"></span>
+    <button data-action="close" class="icon-only" title="关闭" aria-label="关闭">✕</button>
+  </div>
+  <div class="card">
+    <div class="head">
+      <span class="kicker">文档引用</span>
+      <span class="path"></span>
+      <button data-action="close" class="icon-only" title="关闭" aria-label="关闭">✕</button>
+    </div>
+    <div class="quote"></div>
+    <slot name="ask-input"></slot>
+    <div class="footer">
+      <span class="error" role="alert"></span>
+      <span class="hint"></span>
+      <button data-action="back">返回</button>
+      <button data-action="start" class="primary">开始对话</button>
+    </div>
+  </div>
+  <div class="chat">
+    <div class="head">
+      <span class="dot"></span>
+      <span class="title chat-title">文档对话</span>
+      <span class="chat-status"></span>
+      <button data-action="open-tab" class="link" title="在标签页打开" aria-label="在标签页打开" hidden>打开</button>
+      <button data-action="close" class="icon-only" title="关闭" aria-label="关闭">✕</button>
+    </div>
+    <div class="messages" role="log"></div>
+    <div class="chat-error" role="alert"></div>
+    <div class="permission" hidden>
+      <span class="permission-text">Agent 等待你的确认。</span>
+      <button data-action="permission" class="link">去处理</button>
+    </div>
+    <div class="composer">
+      <slot name="chat-input"></slot>
+      <button data-action="send" class="primary" disabled>发送</button>
+    </div>
+  </div>
+</div>
+`;
+
+interface DocBlock {
+  kind: "text" | "quote" | "code";
+  text: string;
+}
+
+/** Enough Markdown structure to read a reply: fences, quotes, and paragraphs. */
+function splitDocBlocks(text: string): DocBlock[] {
+  const blocks: DocBlock[] = [];
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  let index = 0;
+  while (index < lines.length) {
+    const line = lines[index]!;
+    const fence = line.match(/^\s*(`{3,}|~{3,})/);
+    if (fence) {
+      const body: string[] = [];
+      index += 1;
+      while (index < lines.length && !lines[index]!.trim().startsWith(fence[1]!)) {
+        body.push(lines[index]!);
+        index += 1;
+      }
+      index += 1;
+      blocks.push({ kind: "code", text: body.join("\n") });
+      continue;
+    }
+    const kind = /^\s*>/.test(line) ? "quote" : "text";
+    const body: string[] = [];
+    while (index < lines.length) {
+      const current = lines[index]!;
+      if (/^\s*(`{3,}|~{3,})/.test(current)) break;
+      if ((/^\s*>/.test(current) ? "quote" : "text") !== kind) break;
+      body.push(kind === "quote" ? current.replace(/^\s*> ?/, "") : current);
+      index += 1;
+    }
+    const joined = body.join("\n").replace(/^\n+|\n+$/g, "");
+    if (joined) blocks.push({ kind, text: joined });
+  }
+  return blocks;
+}
+
+function docQuoteMessage(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause);
+}
+
+type Rgba = [number, number, number, number];
+
+function parseRgba(value?: string): Rgba | null {
+  const match = value?.match(/rgba?\(([^)]+)\)/);
+  if (!match?.[1]) return null;
+  const parts = match[1].split(/[\s,/]+/).filter(Boolean).map(Number);
+  if (parts.length < 3 || parts.some((part) => Number.isNaN(part))) return null;
+  return [parts[0]!, parts[1]!, parts[2]!, parts[3] ?? 1];
+}
+
+function rgbaCss([r, g, b]: Rgba, alpha = 1): string {
+  return `rgba(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}, ${alpha})`;
+}
+
+function mixRgba(left: Rgba, right: Rgba, amount: number): Rgba {
+  return [
+    left[0] + (right[0] - left[0]) * amount,
+    left[1] + (right[1] - left[1]) * amount,
+    left[2] + (right[2] - left[2]) * amount,
+    1,
+  ];
+}
+
+function rgbaLuminance([r, g, b]: Rgba): number {
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+}
+
+function clampQuote(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), Math.max(min, max));
+}
+
+/**
+ * Installs the document quote bar. Selecting text inside `surface` offers a quote; the small
+ * side-chat window creates a child agent in the same workspace and streams its reply.
+ * Returns cleanup; a no-op off the web.
+ */
+export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
+  if (Platform.OS !== "web" || typeof document === "undefined" || typeof window === "undefined") {
+    return () => {};
+  }
+  const dom = document as unknown as QuoteDocument;
+  const win = window as unknown as QuoteWindow;
+  const container = options.container as QuoteElement | null;
+  const surface = options.surface as QuoteElement | null;
+  if (!dom.body || !container || !surface) return () => {};
+
+  const host = dom.createElement("div");
+  host.setAttribute("data-docs-quote", "");
+  for (const [property, value] of [
+    ["position", "fixed"],
+    ["top", "0"],
+    ["left", "0"],
+    ["z-index", "2147483000"],
+    ["display", "none"],
+    ["margin", "0"],
+    ["padding", "0"],
+  ] as const) {
+    host.style.setProperty(property, value, "important");
+  }
+  const shadow = host.attachShadow({ mode: "open" });
+  shadow.innerHTML = DOC_QUOTE_MARKUP;
+
+  const find = <Element extends QuoteElement>(selector: string): Element => {
+    const element = shadow.querySelector(selector);
+    if (!element) throw new Error(`[docs-quote] Missing ${selector}`);
+    return element as Element;
+  };
+  const button = (action: string) => find<QuoteButton>(`button[data-action="${action}"]`);
+
+  const panel = find<QuoteElement>(".panel");
+  const quotePreview = find<QuoteElement>(".quote");
+  const pathLabel = find<QuoteElement>(".path");
+  const askError = find<QuoteElement>(".card .error");
+  const hint = find<QuoteElement>(".card .hint");
+  const chatTitle = find<QuoteElement>(".chat-title");
+  const chatStatus = find<QuoteElement>(".chat-status");
+  const chatError = find<QuoteElement>(".chat-error");
+  const messages = find<QuoteElement>(".messages");
+  const permission = find<QuoteElement>(".permission");
+  const dot = find<QuoteElement>(".dot");
+
+  const askField = dom.createElement("textarea");
+  askField.setAttribute("slot", "ask-input");
+  askField.setAttribute("spellcheck", "false");
+  askField.setAttribute("aria-label", "引用提问");
+  const chatField = dom.createElement("textarea");
+  chatField.setAttribute("slot", "chat-input");
+  chatField.setAttribute("spellcheck", "false");
+  chatField.setAttribute("aria-label", "继续追问");
+
+  const styleField = (field: QuoteTextArea, rows: number) => {
+    field.rows = rows;
+    for (const [property, value] of [
+      ["all", "unset"],
+      ["display", "block"],
+      ["box-sizing", "border-box"],
+      ["width", "100%"],
+      ["min-height", rows > 2 ? "58px" : "36px"],
+      ["max-height", "150px"],
+      ["padding", "8px 10px"],
+      ["border", "1px solid var(--dq-border)"],
+      ["border-radius", "8px"],
+      ["background", "var(--dq-field)"],
+      ["color", "var(--dq-fg)"],
+      ["font-family", "var(--dq-font)"],
+      ["font-size", "13px"],
+      ["line-height", "19px"],
+      ["white-space", "pre-wrap"],
+      ["overflow-wrap", "anywhere"],
+      ["overflow-y", "auto"],
+      ["resize", "none"],
+      ["user-select", "text"],
+      ["-webkit-user-select", "text"],
+      ["cursor", "text"],
+    ] as const) {
+      field.style.setProperty(property, value, "important");
+    }
+  };
+  styleField(askField, 2);
+  styleField(chatField, 1);
+  // The chat field shares a flex row with the send button; width:100% would push the button out.
+  for (const [property, value] of [
+    ["flex", "1 1 auto"],
+    ["width", "auto"],
+    ["min-width", "0"],
+  ] as const) {
+    chatField.style.setProperty(property, value, "important");
+  }
+  askField.placeholder = "就这段内容提问，留空则请 agent 解释…";
+  chatField.placeholder = "继续追问…";
+  host.appendChild(askField);
+  host.appendChild(chatField);
+  dom.body.appendChild(host);
+
+  let mode: DocQuoteMode = "hidden";
+  let snapshot: DocSelectionSnapshot | null = null;
+  let chat: { agentId: string; title: string } | null = null;
+  let stopTimeline: (() => void) | null = null;
+  let busy = false;
+  let syncTimer = 0;
+  let flashTimer = 0;
+
+  const setMode = (next: DocQuoteMode) => {
+    mode = next;
+    panel.setAttribute("data-mode", next);
+  };
+
+  const setAskError = (message: string) => {
+    askError.textContent = message;
+  };
+
+  const setChatError = (message: string) => {
+    chatError.textContent = message;
+  };
+
+  const setStatus = (label: string, running = false) => {
+    chatStatus.textContent = label;
+    dot.setAttribute("class", running ? "dot running" : "dot");
+  };
+
+  const updateSend = () => {
+    button("send").disabled = busy || !chatField.value.trim();
+  };
+
+  const setBusy = (value: boolean) => {
+    busy = value;
+    askField.readOnly = value;
+    chatField.readOnly = value;
+    button("start").disabled = value;
+    updateSend();
+  };
+
+  const applyPalette = (anchor: QuoteElement) => {
+    const style = win.getComputedStyle(anchor);
+    const foreground = parseRgba(style.color) ?? [220, 220, 220, 1];
+    let background: Rgba | null = null;
+    for (let node: QuoteElement | null = anchor; node && !background; node = node.parentElement) {
+      const color = parseRgba(win.getComputedStyle(node).backgroundColor);
+      if (color && color[3] > 0.95) background = color;
+    }
+    background ??= rgbaLuminance(foreground) > 0.5 ? [24, 24, 27, 1] : [250, 250, 250, 1];
+    const dark = rgbaLuminance(background) < 0.5;
+    const raised = mixRgba(background, foreground, dark ? 0.07 : 0.025);
+    const tokens: Array<[string, string]> = [
+      ["--dq-fg", rgbaCss(foreground)],
+      ["--dq-muted", rgbaCss(foreground, 0.62)],
+      ["--dq-faint", rgbaCss(foreground, 0.42)],
+      ["--dq-border", rgbaCss(foreground, dark ? 0.16 : 0.14)],
+      ["--dq-hover", rgbaCss(foreground, 0.09)],
+      ["--dq-bg", rgbaCss(raised)],
+      ["--dq-field", rgbaCss(background)],
+      ["--dq-primary-fg", rgbaCss(background)],
+      ["--dq-accent", dark ? "#7aa2ff" : "#2f6fed"],
+      ["--dq-danger", dark ? "#f87171" : "#dc2626"],
+      ["--dq-shadow", dark ? "0 12px 32px rgba(0, 0, 0, 0.5)" : "0 12px 32px rgba(0, 0, 0, 0.16)"],
+      ["--dq-font", style.fontFamily || "system-ui, sans-serif"],
+      ["--dq-mono", "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"],
+    ];
+    for (const [name, value] of tokens) host.style.setProperty(name, value);
+  };
+
+  const place = (anchor: QuoteRect, prefer: "above" | "below") => {
+    const width = panel.offsetWidth || 320;
+    const height = panel.offsetHeight || 40;
+    const gap = 8;
+    const left = clampQuote(
+      anchor.left + anchor.width / 2 - width / 2,
+      gap,
+      win.innerWidth - width - gap,
+    );
+    const above = anchor.top - height - gap;
+    const below = anchor.bottom + gap;
+    const fitsAbove = above >= gap;
+    const fitsBelow = below + height <= win.innerHeight - gap;
+    const top =
+      prefer === "above"
+        ? fitsAbove || !fitsBelow
+          ? above
+          : below
+        : fitsBelow || !fitsAbove
+          ? below
+          : above;
+    host.style.setProperty("left", `${Math.round(left)}px`, "important");
+    host.style.setProperty(
+      "top",
+      `${Math.round(clampQuote(top, gap, win.innerHeight - height - gap))}px`,
+      "important",
+    );
+  };
+
+  const elementOf = (node: QuoteNode | null): QuoteElement | null => {
+    if (!node) return null;
+    return node.nodeType === 1 ? (node as QuoteElement) : node.parentElement;
+  };
+
+  const codeLanguage = (block: QuoteElement | null): string | null => {
+    if (!block) return null;
+    const direct =
+      block.getAttribute("data-paseo-markdown-language") ?? block.getAttribute("data-language");
+    if (direct) return direct;
+    const className = block.querySelector("code")?.getAttribute("class") ?? "";
+    const match = className.match(/(?:^|\s)language-([\w+#.-]+)/);
+    return match?.[1] ?? null;
+  };
+
+  const readSnapshot = (): DocSelectionSnapshot | null => {
+    const selection = win.getSelection();
+    if (!selection || selection.isCollapsed || selection.rangeCount !== 1) return null;
+    const text = selection.toString();
+    if (!text.trim()) return null;
+
+    const range = selection.getRangeAt(0);
+    const start = elementOf(range.startContainer);
+    const end = elementOf(range.endContainer);
+    if (!start || !end) return null;
+    if (!container.contains(start) || !surface.contains(start)) return null;
+    if (!surface.contains(end)) return null;
+    if (host.contains(start) || host.contains(end)) return null;
+    if (start.closest("textarea, input")) return null;
+
+    const path = options.documentPath();
+    if (!path) return null;
+
+    const rects = range.getClientRects();
+    const bounds = range.getBoundingClientRect();
+    const first = rects.length > 0 ? rects[0]! : bounds;
+    const last = rects.length > 0 ? rects[rects.length - 1]! : bounds;
+    if (first.width === 0 && first.height === 0) return null;
+
+    const common = elementOf(range.commonAncestorContainer);
+    const block = common?.closest("pre") ?? null;
+    const inCode = Boolean(block || common?.closest("code"));
+    return {
+      source: { text, code: inCode ? { language: codeLanguage(block) } : null },
+      path,
+      first,
+      last,
+      anchor: start,
+    };
+  };
+
+  const showBar = (next: DocSelectionSnapshot) => {
+    snapshot = next;
+    setMode("bar");
+    setAskError("");
+    button("copy").innerHTML = docQuoteIcon(DOC_QUOTE_ICON.copy);
+    applyPalette(next.anchor);
+    host.style.setProperty("display", "block", "important");
+    place(next.first, "above");
+  };
+
+  const stopChat = () => {
+    stopTimeline?.();
+    stopTimeline = null;
+    chat = null;
+    messages.innerHTML = "";
+    chatField.value = "";
+    setChatError("");
+    setStatus("");
+    permission.hidden = true;
+  };
+
+  const hide = () => {
+    win.clearTimeout(flashTimer);
+    stopChat();
+    setMode("hidden");
+    snapshot = null;
+    setBusy(false);
+    askField.value = "";
+    setAskError("");
+    host.style.setProperty("display", "none", "important");
+  };
+
+  const backToBar = () => {
+    if (!snapshot) return;
+    setMode("bar");
+    host.style.setProperty("display", "block", "important");
+    place(snapshot.first, "above");
+  };
+
+  const openAsk = () => {
+    if (!snapshot) return;
+    stopChat();
+    setMode("ask");
+    quotePreview.textContent = snapshot.source.text;
+    pathLabel.textContent = fileName(snapshot.path);
+    askField.value = "";
+    askField.placeholder = "就这段内容提问，留空则请 agent 解释…";
+    setAskError("");
+    hint.textContent = "留空 = 请 agent 解释 · Enter 开始 · Esc 关闭";
+    applyPalette(snapshot.anchor);
+    host.style.setProperty("display", "block", "important");
+    place(snapshot.last, "below");
+    askField.focus({ preventScroll: true });
+  };
+
+  const renderInline = (parent: QuoteElement, text: string) => {
+    const pattern = /(\*\*[^*\n]+\*\*|`[^`\n]+`)/g;
+    let last = 0;
+    for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
+      if (match.index > last) {
+        parent.appendChild(dom.createTextNode(text.slice(last, match.index)));
+      }
+      const raw = match[0]!;
+      const node = dom.createElement(raw.startsWith("`") ? "code" : "strong");
+      node.textContent = raw.startsWith("`") ? raw.slice(1, -1) : raw.slice(2, -2);
+      parent.appendChild(node);
+      last = match.index + raw.length;
+    }
+    if (last < text.length) parent.appendChild(dom.createTextNode(text.slice(last)));
+  };
+
+  const renderTurns = (turns: readonly DocChatTurn[]) => {
+    const stick =
+      messages.scrollHeight - messages.scrollTop - messages.clientHeight < 48 ||
+      turns.length <= 1;
+    messages.innerHTML = "";
+    if (turns.length === 0) {
+      const empty = dom.createElement("div");
+      empty.setAttribute("class", "muted");
+      empty.textContent = "正在准备回答…";
+      messages.appendChild(empty);
+    } else {
+      for (const turn of turns) {
+        const box = dom.createElement("div");
+        box.setAttribute("class", "msg");
+        box.setAttribute("data-role", turn.role);
+        if (turn.role === "user") {
+          box.textContent = turn.text;
+        } else {
+          for (const block of splitDocBlocks(turn.text)) {
+            const child = dom.createElement("div");
+            child.setAttribute("class", `block ${block.kind}`);
+            if (block.kind === "code") {
+              child.textContent = block.text;
+            } else {
+              renderInline(
+                child,
+                block.kind === "text"
+                  ? block.text.replace(/^(\s*)[-*]\s+/gm, "$1• ")
+                  : block.text,
+              );
+            }
+            box.appendChild(child);
+          }
+        }
+        messages.appendChild(box);
+      }
+    }
+    if (stick) messages.scrollTop = messages.scrollHeight;
+  };
+
+  const openChat = () => {
+    const current = chat;
+    if (!current) return;
+    setMode("chat");
+    chatTitle.textContent = current.title;
+    setChatError("");
+    setStatus("正在准备…", true);
+    permission.hidden = true;
+    button("open-tab").hidden = !options.openAgent;
+    button("permission").hidden = !options.openAgent;
+    applyPalette(snapshot?.anchor ?? surface);
+    host.style.setProperty("display", "block", "important");
+    if (snapshot) place(snapshot.last, "below");
+    updateSend();
+    messages.innerHTML = "";
+    chatField.focus({ preventScroll: true });
+
+    const handle = options.getPaseo().agents.ref(current.agentId);
+    let cancelled = false;
+    let timer: number | null = null;
+
+    const updateRunning = (value: boolean) => {
+      setStatus(value ? "正在思考…" : "", value);
+    };
+
+    const scheduleLoad = () => {
+      if (cancelled || timer !== null) return;
+      timer = win.setTimeout(() => {
+        timer = null;
+        if (cancelled) return;
+        readDocChatTurns(handle, 200).then(
+          (turns) => {
+            if (cancelled) return;
+            renderTurns(turns);
+          },
+          (cause: unknown) => {
+            if (!cancelled) setChatError(docQuoteMessage(cause));
+          },
+        );
+      }, 250);
+    };
+
+    readDocChatTurns(handle, 200).then(
+      (turns) => {
+        if (!cancelled) renderTurns(turns);
+      },
+      (cause: unknown) => {
+        if (!cancelled) setChatError(docQuoteMessage(cause));
+      },
+    );
+
+    void handle
+      .refresh()
+      .then((result) => {
+        if (cancelled || !result) return;
+        const agent = result.agent;
+        const active = agent.status === "running" || agent.status === "initializing";
+        updateRunning(active);
+        permission.hidden = (agent.pendingPermissions?.length ?? 0) === 0;
+      })
+      .catch(() => {});
+
+    try {
+      const subscription = handle.timeline.subscribe((event) => {
+        if (cancelled) return;
+        const stream = event.event;
+        if (stream.type === "turn_started") {
+          updateRunning(true);
+        } else if (stream.type === "turn_completed") {
+          updateRunning(false);
+        } else if (stream.type === "turn_failed") {
+          updateRunning(false);
+          setChatError(stream.error);
+        } else if (stream.type === "permission_requested") {
+          permission.hidden = false;
+        } else if (stream.type === "permission_resolved") {
+          permission.hidden = true;
+        } else if (stream.type === "error") {
+          updateRunning(false);
+          setChatError(stream.error);
+        }
+        scheduleLoad();
+      });
+      stopTimeline = () => {
+        cancelled = true;
+        if (timer !== null) win.clearTimeout(timer);
+        timer = null;
+        subscription();
+      };
+    } catch (cause) {
+      setChatError(docQuoteMessage(cause));
+    }
+  };
+
+  const startChat = async () => {
+    const current = snapshot;
+    if (!current || busy) return;
+    const quote = formatDocQuote(current.source);
+    if (!quote) return;
+    const question = askField.value;
+    setBusy(true);
+    setAskError("");
+    hint.textContent = "正在创建对话…";
+    try {
+      const result = await startDocSideChat(options.getPaseo(), {
+        workspaceId: options.workspaceId,
+        path: current.path,
+        quote,
+        question,
+      });
+      setBusy(false);
+      chat = {
+        agentId: result.agentId,
+        title: `文档对话 · ${fileName(current.path)}`,
+      };
+      openChat();
+    } catch (cause) {
+      setBusy(false);
+      hint.textContent = "留空 = 请 agent 解释 · Enter 开始 · Esc 关闭";
+      setAskError(docQuoteMessage(cause));
+    }
+  };
+
+  const sendChat = async () => {
+    const text = chatField.value.trim();
+    const current = chat;
+    if (!text || busy || !current) return;
+    setBusy(true);
+    setChatError("");
+    try {
+      await sendDocChatMessage(options.getPaseo(), current.agentId, text);
+      chatField.value = "";
+      setStatus("正在思考…", true);
+      updateSend();
+    } catch (cause) {
+      setChatError(docQuoteMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const copyQuote = () => {
+    if (!snapshot) return;
+    const value = formatDocQuote(snapshot.source);
+    void copyText(value)
+      .then(() => {
+        const target = button("copy");
+        target.innerHTML = docQuoteIcon(DOC_QUOTE_ICON.check);
+        win.clearTimeout(flashTimer);
+        flashTimer = win.setTimeout(hide, 700);
+      })
+      .catch(() => {});
+  };
+
+  const openAgentTab = () => {
+    if (!chat || !options.openAgent) return;
+    const agentId = chat.agentId;
+    hide();
+    options.openAgent(agentId);
+  };
+
+  const runAction = (action: string) => {
+    if (action === "ask") openAsk();
+    else if (action === "copy") copyQuote();
+    else if (action === "close") hide();
+    else if (action === "back") backToBar();
+    else if (action === "start") void startChat();
+    else if (action === "send") void sendChat();
+    else if (action === "open-tab") openAgentTab();
+    else if (action === "permission") openAgentTab();
+  };
+
+  const onPanelPointerDown = (event: QuoteEvent) => {
+    const composed = event.composedPath?.() ?? [];
+    if (composed.includes(askField) || composed.includes(chatField)) return;
+    if (event.target === askField || event.target === chatField) return;
+    event.preventDefault();
+  };
+  const onPanelClick = (event: QuoteEvent) => {
+    const target = elementOf(event.target)?.closest("button[data-action]") as QuoteButton | null;
+    const action = target?.getAttribute("data-action");
+    if (action && !target!.disabled) runAction(action);
+  };
+  panel.addEventListener("mousedown", onPanelPointerDown);
+  panel.addEventListener("click", onPanelClick);
+
+  const onAskKeyDown = (event: QuoteEvent) => {
+    if (event.isComposing) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      hide();
+      return;
+    }
+    if (event.key !== "Enter" || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    event.stopPropagation();
+    void startChat();
+  };
+  const onChatKeyDown = (event: QuoteEvent) => {
+    if (event.isComposing) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      hide();
+      return;
+    }
+    if (event.key !== "Enter" || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    event.stopPropagation();
+    void sendChat();
+  };
+  askField.addEventListener("keydown", onAskKeyDown);
+  chatField.addEventListener("keydown", onChatKeyDown);
+  chatField.addEventListener("input", updateSend);
+
+  const sync = () => {
+    syncTimer = 0;
+    if (mode !== "hidden" && mode !== "bar") return;
+    const next = readSnapshot();
+    if (next) {
+      showBar(next);
+    } else if (mode === "bar") {
+      setMode("hidden");
+      snapshot = null;
+      host.style.setProperty("display", "none", "important");
+    }
+  };
+  const scheduleSync = () => {
+    if (syncTimer !== 0) return;
+    syncTimer = win.setTimeout(sync, 10);
+  };
+
+  const inside = (event: QuoteEvent) => event.target !== null && host.contains(event.target);
+  const onPointerDown = (event: QuoteEvent) => {
+    if (inside(event) || mode === "hidden") return;
+    if (mode === "ask" && askField.value.trim()) return;
+    if (mode === "chat") return;
+    hide();
+  };
+  const onPointerUp = (event: QuoteEvent) => {
+    if (!inside(event)) scheduleSync();
+  };
+  const onKeyUp = (event: QuoteEvent) => {
+    if (event.shiftKey && !inside(event)) scheduleSync();
+  };
+  const onSelectionChange = () => {
+    if (mode !== "bar") return;
+    const selection = win.getSelection();
+    if (!selection || selection.isCollapsed) {
+      setMode("hidden");
+      snapshot = null;
+      host.style.setProperty("display", "none", "important");
+    }
+  };
+  const onViewportChange = () => {
+    if (mode === "bar") scheduleSync();
+  };
+
+  dom.addEventListener("pointerdown", onPointerDown, true);
+  dom.addEventListener("pointerup", onPointerUp, true);
+  dom.addEventListener("keyup", onKeyUp, true);
+  dom.addEventListener("selectionchange", onSelectionChange);
+  win.addEventListener("scroll", onViewportChange, true);
+  win.addEventListener("resize", onViewportChange);
+
+  return () => {
+    stopChat();
+    win.clearTimeout(syncTimer);
+    win.clearTimeout(flashTimer);
+    dom.removeEventListener("pointerdown", onPointerDown, true);
+    dom.removeEventListener("pointerup", onPointerUp, true);
+    dom.removeEventListener("keyup", onKeyUp, true);
+    dom.removeEventListener("selectionchange", onSelectionChange);
+    win.removeEventListener("scroll", onViewportChange, true);
+    win.removeEventListener("resize", onViewportChange);
+    panel.removeEventListener("mousedown", onPanelPointerDown);
+    panel.removeEventListener("click", onPanelClick);
+    askField.removeEventListener("keydown", onAskKeyDown);
+    chatField.removeEventListener("keydown", onChatKeyDown);
+    chatField.removeEventListener("input", updateSend);
+    host.remove();
   };
 }

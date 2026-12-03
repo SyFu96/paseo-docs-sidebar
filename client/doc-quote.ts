@@ -1,0 +1,211 @@
+import type { PluginClientContext } from "@getpaseo/plugin/client";
+
+type PaseoApi = PluginClientContext["paseo"];
+type AgentHandle = ReturnType<PaseoApi["agents"]["ref"]>;
+
+/** A selection taken from a document preview, shaped for a prompt. */
+export interface DocQuoteSource {
+  /** Markdown when the selection sits in code, rendered text otherwise. */
+  text: string;
+  /** Set when the whole selection sits inside a code block or code span. */
+  code: { language: string | null } | null;
+}
+
+export interface DocChatTurn {
+  role: "user" | "assistant";
+  text: string;
+}
+
+const CONTEXT_LIMIT = 20_000;
+const DEFAULT_QUESTION = "请解释这段内容。";
+const SIDE_CHAT_TITLE_PREFIX = "文档提问 · ";
+
+/**
+ * The snippet a quote becomes in a prompt or a message box. Multi-line code keeps a fence;
+ * a single code line stays inline. Prose becomes a blockquote.
+ */
+export function formatDocQuote(source: DocQuoteSource): string {
+  const code = source.code;
+  // Code keeps its indentation; prose loses the stray spaces a drag picks up.
+  const text = clip(code ? normalize(source.text) : normalize(source.text).trim(), 12_000);
+  if (!text) return "";
+  if (code && text.includes("\n")) {
+    const fence = text.includes("```") ? "````" : "```";
+    return `${fence}${code.language ?? ""}\n${text}\n${fence}`;
+  }
+  const body = code ? "`" + text.replace(/`/g, "\\`") + "`" : text;
+  return body
+    .split("\n")
+    .map((line) => (line.trim() ? `> ${line}` : ">"))
+    .join("\n");
+}
+
+/** Short, single-line title for the child agent created from a quote. */
+export function docChatTitle(path: string, question: string): string {
+  const name = fileName(path);
+  const line = question.trim().split("\n")[0] ?? "";
+  const short = line.length > 36 ? `${line.slice(0, 35)}…` : line;
+  return short
+    ? `${SIDE_CHAT_TITLE_PREFIX}${name} · ${short}`
+    : `${SIDE_CHAT_TITLE_PREFIX}${name}`;
+}
+
+export function fileName(path: string): string {
+  const parts = path.split(/[\\/]/);
+  return parts[parts.length - 1] || path;
+}
+
+/**
+ * Instructions for the document side chat. It is a fresh child agent, so the document path and
+ * the passage travel in the system prompt rather than a parent conversation.
+ */
+export function buildDocChatSystemPrompt(input: {
+  path: string;
+  quote: string;
+  question: string;
+}): string {
+  const quote = clip(input.quote, CONTEXT_LIMIT);
+  const question = input.question.trim() || DEFAULT_QUESTION;
+  return [
+    "You are a side chat opened from the Paseo docs panel while the user reads a document.",
+    "The user highlighted a passage and asks about it here, so their main conversation stays focused.",
+    "Answer the question about the passage. Be direct and concise, and quote details only when they help.",
+    "Do not modify files or run commands that change state unless the user explicitly asks for that in this side chat.",
+    "",
+    `Document: ${input.path}`,
+    "Selected passage:",
+    quote,
+    "",
+    `The user's question: ${clip(question, 2_000)}`,
+  ].join("\n");
+}
+
+/**
+ * Starts a child agent in the same workspace, copying the most recent agent's provider, model,
+ * mode, and thinking level. The child answers only about the quoted passage.
+ */
+export async function startDocSideChat(
+  paseo: PaseoApi,
+  input: { workspaceId: string; path: string; quote: string; question: string },
+): Promise<{ agentId: string; workspaceId: string }> {
+  const target = await findRecentAgent(paseo, input.workspaceId);
+  if (!target) {
+    throw new Error("当前工作区还没有对话。请先在主区打开一个 agent，再从文档里引用提问。");
+  }
+
+  const model = target.model ?? target.runtimeInfo?.model ?? null;
+  const question = input.question.trim() || DEFAULT_QUESTION;
+  const quote = input.quote.trim();
+  if (!quote) throw new Error("没有可引用的文字。");
+
+  const child = await paseo.workspaces.ref(input.workspaceId).agents.create({
+    config: {
+      provider: model ? `${target.provider}/${model}` : target.provider,
+      modeId: target.currentModeId ?? undefined,
+      thinkingOptionId: target.thinkingOptionId ?? undefined,
+      systemPrompt: buildDocChatSystemPrompt({
+        path: input.path,
+        quote,
+        question,
+      }),
+    },
+    parent: target.id,
+    title: docChatTitle(input.path, question),
+    prompt: `${quote}\n\n${question}`,
+  });
+  return { agentId: child.id, workspaceId: input.workspaceId };
+}
+
+/** Sends a follow-up the way the composer's Enter would while a turn runs. */
+export async function sendDocChatMessage(
+  paseo: PaseoApi,
+  agentId: string,
+  text: string,
+): Promise<void> {
+  await paseo.agents.ref(agentId).send(text, { activeTurnBehavior: "steer" });
+}
+
+/**
+ * The conversation as user and assistant turns. The projected timeline merges streamed chunks;
+ * text split by tool calls is joined back into one turn.
+ */
+export async function readDocChatTurns(
+  agent: AgentHandle,
+  limit: number,
+): Promise<DocChatTurn[]> {
+  const page = await agent.timeline.refetch({
+    direction: "tail",
+    limit,
+    projection: "projected",
+  });
+  const turns: DocChatTurn[] = [];
+  for (const entry of page.entries) {
+    const item = entry.item;
+    if (item.type !== "user_message" && item.type !== "assistant_message") continue;
+    const role = item.type === "user_message" ? "user" : "assistant";
+    const last = turns[turns.length - 1];
+    if (last && last.role === role) {
+      last.text = `${last.text}\n\n${item.text}`;
+    } else {
+      turns.push({ role, text: item.text });
+    }
+  }
+  return turns;
+}
+
+type AgentSnapshot = Awaited<ReturnType<PaseoApi["agents"]["list"]>>["entries"][number]["agent"];
+
+/**
+ * The most recently used agent of the workspace. Child agents are skipped so a side chat does
+ * not become the parent of the next one.
+ */
+async function findRecentAgent(
+  paseo: PaseoApi,
+  workspaceId: string,
+): Promise<AgentSnapshot | null> {
+  const result = await paseo.agents.list({
+    scope: "active",
+    includeBackground: false,
+    page: { limit: 200 },
+  });
+  const candidates = result.entries
+    .map((entry) => entry.agent)
+    .filter(
+      (agent) =>
+        agent.workspaceId === workspaceId &&
+        !agent.archivedAt &&
+        !agent.background &&
+        !agent.internal &&
+        !agent.providerUnavailable &&
+        agent.status !== "closed" &&
+        agent.title?.startsWith(SIDE_CHAT_TITLE_PREFIX) !== true,
+    );
+
+  candidates.sort((left, right) => activity(right) - activity(left));
+  return candidates[0] ?? null;
+}
+
+function activity(agent: {
+  lastUserMessageAt?: string | null;
+  updatedAt?: string | null;
+}): number {
+  const value = agent.lastUserMessageAt ?? agent.updatedAt ?? "";
+  const time = Date.parse(value);
+  return Number.isFinite(time) ? time : 0;
+}
+
+function normalize(text: string): string {
+  return text
+    .replace(/\u00a0/g, " ")
+    .replace(/\r\n?/g, "\n")
+    .replace(/[ \t]+$/gm, "")
+    .replace(/^\n+|\n+$/g, "");
+}
+
+function clip(text: string, limit: number): string {
+  const trimmed = text.trim();
+  if (trimmed.length <= limit) return trimmed;
+  const head = Math.floor(limit * 0.6);
+  const tail = limit - head;
+  return `${trimmed.slice(0, head)}\n[…]\n${trimmed.slice(-tail)}`;
+}

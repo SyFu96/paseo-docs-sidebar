@@ -1,5 +1,5 @@
 import type { PluginWorkspacePanelProps } from "@getpaseo/plugin/client";
-import { useTabState, useWorkspace } from "@getpaseo/plugin/client";
+import { usePaseo, useTabState, useWorkspace } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, memo, type ComponentRef } from "react";
@@ -18,6 +18,7 @@ import {
 import { FileTree } from "./file-tree";
 import { DocPreview } from "./preview";
 import { DEFAULT_DOCS_PANEL_STATE, docsPanelStateSchema, type DocsPanelState } from "./state";
+import { installDocQuote } from "./web";
 
 const MIN_TREE_WIDTH = 160;
 const MAX_TREE_WIDTH = 560;
@@ -45,8 +46,15 @@ const EMPTY_DOC_FIND: DocFindState = {
   error: false,
 };
 
-export function DocsPanel({ theme, layout, workspaceId, host, tab }: PluginWorkspacePanelProps) {
+export function DocsPanel({ theme, layout, workspaceId, host, tab, navigation }: PluginWorkspacePanelProps) {
   const [state, setState] = useTabState(tab, docsPanelStateSchema, DEFAULT_DOCS_PANEL_STATE);
+  const paseo = usePaseo();
+  const [panelNode, setPanelNode] = useState<unknown>(null);
+  const [quoteSurface, setQuoteSurface] = useState<unknown>(null);
+  const paseoRef = useRef(paseo);
+  const navigationRef = useRef(navigation);
+  paseoRef.current = paseo;
+  navigationRef.current = navigation;
   const workspace = useWorkspace(workspaceId, (item) => ({
     directory: item.directory,
     name: item.name,
@@ -120,6 +128,22 @@ export function DocsPanel({ theme, layout, workspaceId, host, tab }: PluginWorks
   updateRef.current = update;
   compactRef.current = layout.compact;
   stateRef.current = state;
+
+  // The selection bar is installed once per mounted preview. The callbacks read refs, so the
+  // active document and host navigation stay current without reinstalling the overlay.
+  useEffect(() => {
+    if (!panelNode || !quoteSurface) return;
+    return installDocQuote({
+      container: panelNode,
+      surface: quoteSurface,
+      workspaceId,
+      getPaseo: () => paseoRef.current,
+      documentPath: () => stateRef.current.active,
+      openAgent: navigation
+        ? (agentId) => navigationRef.current?.openAgent({ agentId })
+        : undefined,
+    });
+  }, [panelNode, quoteSurface, workspaceId, Boolean(navigation)]);
 
   const maxTreeWidth =
     contentWidth > 0
@@ -252,6 +276,7 @@ export function DocsPanel({ theme, layout, workspaceId, host, tab }: PluginWorks
 
   return (
     <View
+      ref={setPanelNode}
       nativeID="docs-sidebar-panel"
       style={{ flex: 1, minWidth: 0, backgroundColor: theme.colors.surface0 }}
     >
@@ -401,7 +426,7 @@ export function DocsPanel({ theme, layout, workspaceId, host, tab }: PluginWorks
           </View>
         ) : null}
         {layout.compact && state.showTree ? null : active ? (
-          <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
+          <View ref={setQuoteSurface} style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
             <DocPreview
               root={root}
               hostId={host.id}
