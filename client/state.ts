@@ -1,5 +1,25 @@
 import { z } from "zod";
 
+/** A quote chat saved with the explorer tab, scoped by workspace. */
+const quoteChatSchema = z.object({
+  agentId: z.string().min(1),
+  title: z.string().min(1),
+});
+
+export type QuoteChat = z.infer<typeof quoteChatSchema>;
+
+/** Returns a copy of `chats` with one workspace's quote chat set or removed. */
+export function withQuoteChat(
+  chats: Readonly<Record<string, QuoteChat>>,
+  workspaceId: string,
+  chat: QuoteChat | null,
+): Record<string, QuoteChat> {
+  const next = { ...chats };
+  if (chat) next[workspaceId] = chat;
+  else delete next[workspaceId];
+  return next;
+}
+
 /** Persisted per explorer tab, so open documents and folders survive app reloads. */
 export const docsPanelStateSchema = z.object({
   tabs: z.array(z.string()).max(30),
@@ -8,13 +28,9 @@ export const docsPanelStateSchema = z.object({
   showTree: z.boolean(),
   treeWidth: z.number().int().min(160).max(560).catch(236),
   source: z.boolean(),
-  quoteChat: z
-    .object({
-      agentId: z.string().min(1),
-      title: z.string().min(1),
-    })
-    .nullable()
-    .catch(null),
+  /** Legacy single quote chat; migrated to `quoteChats` by the panel. */
+  quoteChat: quoteChatSchema.nullable().catch(null),
+  quoteChats: z.record(z.string(), quoteChatSchema).catch({}),
 });
 
 export type DocsPanelState = z.infer<typeof docsPanelStateSchema>;
@@ -27,4 +43,5 @@ export const DEFAULT_DOCS_PANEL_STATE: DocsPanelState = {
   treeWidth: 236,
   source: false,
   quoteChat: null,
+  quoteChats: {},
 };

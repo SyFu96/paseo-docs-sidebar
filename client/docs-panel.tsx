@@ -17,7 +17,7 @@ import {
 } from "./doc-reveal";
 import { FileTree } from "./file-tree";
 import { DocPreview } from "./preview";
-import { DEFAULT_DOCS_PANEL_STATE, docsPanelStateSchema, type DocsPanelState } from "./state";
+import { DEFAULT_DOCS_PANEL_STATE, docsPanelStateSchema, withQuoteChat, type DocsPanelState } from "./state";
 import { installDocQuote } from "./web";
 
 const MIN_TREE_WIDTH = 160;
@@ -52,6 +52,7 @@ export function DocsPanel({ theme, layout, workspaceId, host, tab, navigation }:
   const renderMath = useRpc(renderMathRpc);
   const [panelNode, setPanelNode] = useState<unknown>(null);
   const [quoteSurface, setQuoteSurface] = useState<unknown>(null);
+  const [quoteInitVersion, setQuoteInitVersion] = useState(0);
   const paseoRef = useRef(paseo);
   const renderMathRef = useRef(renderMath);
   const navigationRef = useRef(navigation);
@@ -128,11 +129,11 @@ export function DocsPanel({ theme, layout, workspaceId, host, tab, navigation }:
   const [dragWidth, setDragWidth] = useState<number | null>(null);
   const openDocRef = useRef<(path: string) => void>(() => {});
   const stateRef = useRef(state);
-  const quoteChatRef = useRef(state.quoteChat);
+  const quoteChatsRef = useRef(state.quoteChats);
   updateRef.current = update;
   compactRef.current = layout.compact;
   stateRef.current = state;
-  quoteChatRef.current = state.quoteChat;
+  quoteChatsRef.current = state.quoteChats;
 
   // The selection bar is installed once per mounted preview. The callbacks read refs, so the
   // active document and host navigation stay current without reinstalling the overlay.
@@ -146,13 +147,53 @@ export function DocsPanel({ theme, layout, workspaceId, host, tab, navigation }:
       getPaseo: () => paseoRef.current,
       renderMath: (text) => renderMathRef.current({ text }),
       documentPath: () => stateRef.current.active,
-      initialChat: quoteChatRef.current,
-      onChatChange: (quoteChat) => updateRef.current({ quoteChat }),
+      initialChat: quoteChatsRef.current[workspaceId] ?? null,
+      onChatChange: (chat) => {
+        const current = stateRef.current.quoteChats ?? {};
+        updateRef.current({
+          quoteChats: withQuoteChat(current, workspaceId, chat),
+          quoteChat: null,
+        });
+      },
       openAgent: navigation
         ? (agentId) => navigationRef.current?.openAgent({ agentId })
         : undefined,
     });
-  }, [panelNode, quoteSurface, workspaceId, root, Boolean(navigation)]);
+  }, [panelNode, quoteSurface, workspaceId, root, Boolean(navigation), quoteInitVersion]);
+
+  // v1.6.6 and earlier stored one quote chat without its workspace. Resolve the child agent's
+  // workspace once and move it into the per-workspace map, so switching workspaces cannot show
+  // another workspace's pill.
+  const legacyQuoteMigrated = useRef(false);
+  useEffect(() => {
+    if (legacyQuoteMigrated.current) return;
+    legacyQuoteMigrated.current = true;
+    const legacy = stateRef.current.quoteChat;
+    if (!legacy) return;
+    void paseoRef.current.agents
+      .ref(legacy.agentId)
+      .refresh()
+      .then((result) => {
+        const ownerWorkspace = result?.agent.workspaceId;
+        if (!ownerWorkspace) {
+          updateRef.current({ quoteChat: null });
+          return;
+        }
+        const current = stateRef.current.quoteChats ?? {};
+        if (current[ownerWorkspace]) {
+          updateRef.current({ quoteChat: null });
+          return;
+        }
+        updateRef.current({
+          quoteChats: withQuoteChat(current, ownerWorkspace, legacy),
+          quoteChat: null,
+        });
+        setQuoteInitVersion((value) => value + 1);
+      })
+      .catch(() => {
+        updateRef.current({ quoteChat: null });
+      });
+  }, []);
 
   const maxTreeWidth =
     contentWidth > 0
