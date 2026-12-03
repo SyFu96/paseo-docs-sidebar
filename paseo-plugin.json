@@ -1,11 +1,11 @@
 {
   "id": "docs-sidebar",
-  "name": "Docs sidebar",
+  "name": "Docs sidebar — read & ask",
   "description": "Read and discuss documents beside your agents: a workspace file tree, document tabs, rendered previews, and a Quote & ask side chat for any selected passage.",
   "icon": "assets/icon.png",
   "translations": {
     "zh-CN": {
-      "name": "Docs 文档区",
+      "name": "Docs 文档区 — 阅读与提问",
       "description": "在 Explorer 里一边读文档、一边和 agent 讨论：工作区文件树、文档标签、渲染预览，以及选中任意段落即可引用提问的侧聊小窗。"
     }
   },

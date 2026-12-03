@@ -1,4 +1,4 @@
-# Docs 文档区
+# Docs 文档区 — 阅读与提问
 
 把 Paseo 右侧 Explorer 变成一个和 agent 并排的文档工作区：工作区显示为文件树，文档作为标签页打开，Markdown、HTML、PDF、Word、图片和文本在预览区渲染。Explorer 属于工作区，切换 agent session 时文档区保持不变。
 

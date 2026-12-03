@@ -1,4 +1,4 @@
-# Docs sidebar
+# Docs sidebar — read & ask
 
 Docs sidebar turns Paseo's right explorer into a document workspace beside your agents. The workspace appears as a file tree, documents open as tabs, and Markdown, HTML, PDF, Word, images, and text render in the preview pane. The explorer is workspace-scoped, so switching agent sessions keeps the document area.
 

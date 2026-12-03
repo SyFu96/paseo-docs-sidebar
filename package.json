@@ -1,7 +1,7 @@
 {
   "name": "docs-sidebar",
   "private": true,
-  "version": "1.6.12",
+  "version": "1.6.13",
   "description": "Read and discuss documents beside your agents: a workspace file tree, document tabs, rendered previews, and a Quote & ask side chat for any selected passage.",
   "license": "MIT",
   "repository": {
