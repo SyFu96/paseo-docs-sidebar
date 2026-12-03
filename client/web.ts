@@ -619,6 +619,8 @@ interface QuoteStyle {
   color?: string;
   backgroundColor?: string;
   fontFamily?: string;
+  display?: string;
+  visibility?: string;
 }
 
 interface QuoteNode {
@@ -714,6 +716,15 @@ interface QuoteDocument {
   addEventListener(type: string, listener: (event: QuoteEvent) => void, capture?: boolean): void;
   removeEventListener(type: string, listener: (event: QuoteEvent) => void, capture?: boolean): void;
 }
+
+interface QuoteResizeObserver {
+  observe(target: QuoteElement): void;
+  disconnect(): void;
+}
+
+declare const ResizeObserver:
+  | { new (callback: () => void): QuoteResizeObserver }
+  | undefined;
 
 interface DocMathResult {
   text: string;
@@ -1920,12 +1931,31 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     permission.hidden = true;
   };
 
+  const panelVisible = () => {
+    if (!container.isConnected || container.getClientRects().length === 0) return false;
+    const style = win.getComputedStyle(container);
+    if (style.display === "none" || style.visibility === "hidden") return false;
+    const box = container.getBoundingClientRect();
+    if (box.width < 1 || box.height < 1) return false;
+    return (
+      box.right > 0 &&
+      box.bottom > 0 &&
+      box.left < win.innerWidth &&
+      box.top < win.innerHeight
+    );
+  };
+
   const placeChip = () => {
+    if (!panelVisible()) {
+      host.style.setProperty("display", "none", "important");
+      return;
+    }
     const box = container.getBoundingClientRect();
     const width = panel.offsetWidth || 240;
     const height = panel.offsetHeight || 34;
     const left = clampQuote(box.left + 12, 8, win.innerWidth - width - 8);
     const top = clampQuote(box.bottom - height - 12, 8, win.innerHeight - height - 8);
+    host.style.setProperty("display", "block", "important");
     host.style.setProperty("left", `${Math.round(left)}px`, "important");
     host.style.setProperty("top", `${Math.round(top)}px`, "important");
   };
@@ -2126,6 +2156,12 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
   const openChat = () => {
     const current = chat;
     if (!current) return;
+    if (!panelVisible()) {
+      restoreTitle.textContent = current.title;
+      setMode("chip");
+      host.style.setProperty("display", "none", "important");
+      return;
+    }
     setMode("chat");
     chatTitle.textContent = current.title;
     setChatError("");
@@ -2470,6 +2506,27 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
   win.addEventListener("scroll", onViewportChange, true);
   win.addEventListener("resize", onViewportChange);
 
+  const visibilityObserver =
+    typeof ResizeObserver === "undefined"
+      ? null
+      : new ResizeObserver(() => {
+          if (!panelVisible()) {
+            if (mode !== "hidden") host.style.setProperty("display", "none", "important");
+            return;
+          }
+          if (mode === "chip") {
+            placeChip();
+          } else if (mode === "ask" || mode === "chat") {
+            host.style.setProperty("display", "block", "important");
+            keepOnScreen();
+          } else if (mode === "bar") {
+            setMode("hidden");
+            snapshot = null;
+            host.style.setProperty("display", "none", "important");
+          }
+        });
+  visibilityObserver?.observe(container);
+
   if (options.initialChat) {
     chat = options.initialChat;
     restoreTitle.textContent = chat.title;
@@ -2480,6 +2537,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
   }
 
   return () => {
+    visibilityObserver?.disconnect();
     drag = null;
     resize = null;
     stopChat();
