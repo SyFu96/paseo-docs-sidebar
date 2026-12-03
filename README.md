@@ -24,6 +24,10 @@ A Paseo plugin that adds a document workspace to the right explorer: a workspace
 
 ![Quote a passage and ask an agent in the side chat](assets/screenshot-quote.png)
 
+![Provider-grouped model picker with search and thinking levels](assets/screenshot-quote-model.png)
+
+![Tables and LaTeX math rendered in the quote side chat](assets/screenshot-quote-table.png)
+
 ![In-document find](assets/screenshot-search.png)
 
 ![Open documents drawer](assets/screenshot-documents.png)
