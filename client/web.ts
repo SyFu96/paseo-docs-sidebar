@@ -2363,6 +2363,8 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     if (event.target === askField || event.target === chatField) return;
     if (composed.includes(modelSearch) || event.target === modelSearch) return;
     if (elementOf(event.target)?.closest(".model-picker, .model-row")) return;
+    // Keep native text selection working in the chat transcript.
+    if (elementOf(event.target)?.closest(".messages")) return;
     event.preventDefault();
   };
   const onPanelClick = (event: QuoteEvent) => {
