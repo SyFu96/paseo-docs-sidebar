@@ -729,7 +729,7 @@ interface DocSelectionSnapshot {
   anchor: QuoteElement;
 }
 
-type DocQuoteMode = "hidden" | "bar" | "ask" | "chat";
+type DocQuoteMode = "hidden" | "bar" | "ask" | "chat" | "chip";
 
 const DOC_QUOTE_ICON = {
   quote:
@@ -862,6 +862,11 @@ button:disabled { opacity: 0.4; cursor: default; }
 .block.quote { color: var(--dq-muted); padding-left: 8px; border-left: 2px solid var(--dq-border); }
 .chat-error { padding: 0 10px 6px; color: var(--dq-danger); font-size: 12px; overflow-wrap: anywhere; }
 .chat-error:empty { display: none; }
+.restore { display: none; align-items: center; gap: 2px; padding: 3px; }
+.panel[data-mode="chip"] .restore { display: flex; }
+.restore-main { max-width: 280px; min-width: 0; }
+.restore-dot { width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; background: var(--dq-accent); }
+.restore-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .permission {
   display: flex;
   align-items: center;
@@ -904,7 +909,7 @@ const DOC_QUOTE_MARKUP = `
       <span class="title chat-title">文档对话</span>
       <span class="chat-status"></span>
       <button data-action="open-tab" class="link" title="在标签页打开" aria-label="在标签页打开" hidden>打开</button>
-      <button data-action="close" class="icon-only" title="关闭" aria-label="关闭">✕</button>
+      <button data-action="minimize" class="icon-only" title="收起窗口" aria-label="收起窗口">—</button>
     </div>
     <div class="messages" role="log"></div>
     <div class="chat-error" role="alert"></div>
@@ -916,6 +921,13 @@ const DOC_QUOTE_MARKUP = `
       <slot name="chat-input"></slot>
       <button data-action="send" class="primary" disabled>发送</button>
     </div>
+  </div>
+  <div class="restore">
+    <button data-action="restore" class="restore-main" title="恢复文档对话">
+      <span class="restore-dot"></span>
+      <span class="restore-title">文档对话</span>
+    </button>
+    <button data-action="discard" class="icon-only" title="结束引用对话" aria-label="结束引用对话">✕</button>
   </div>
 </div>
 `;
@@ -1043,6 +1055,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
   const messages = find<QuoteElement>(".messages");
   const permission = find<QuoteElement>(".permission");
   const dot = find<QuoteElement>(".dot");
+  const restoreTitle = find<QuoteElement>(".restore-title");
 
   const askField = dom.createElement("textarea");
   askField.setAttribute("slot", "ask-input");
@@ -1336,6 +1349,40 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     permission.hidden = true;
   };
 
+  const pauseChat = () => {
+    stopTimeline?.();
+    stopTimeline = null;
+    setStatus("");
+    permission.hidden = true;
+  };
+
+  const placeChip = () => {
+    const box = container.getBoundingClientRect();
+    const width = panel.offsetWidth || 240;
+    const height = panel.offsetHeight || 34;
+    const left = clampQuote(box.left + 12, 8, win.innerWidth - width - 8);
+    const top = clampQuote(box.bottom - height - 12, 8, win.innerHeight - height - 8);
+    host.style.setProperty("left", `${Math.round(left)}px`, "important");
+    host.style.setProperty("top", `${Math.round(top)}px`, "important");
+  };
+
+  const minimize = () => {
+    if (!chat) return;
+    pauseChat();
+    drag = null;
+    panel.removeAttribute("data-dragging");
+    setMode("chip");
+    restoreTitle.textContent = chat.title;
+    applyPalette(snapshot?.anchor ?? surface);
+    host.style.setProperty("display", "block", "important");
+    placeChip();
+  };
+
+  const restoreChat = () => {
+    if (!chat) return;
+    openChat();
+  };
+
   const hide = () => {
     win.clearTimeout(flashTimer);
     drag = null;
@@ -1593,6 +1640,9 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     if (action === "ask") openAsk();
     else if (action === "copy") copyQuote();
     else if (action === "close") hide();
+    else if (action === "minimize") minimize();
+    else if (action === "restore") restoreChat();
+    else if (action === "discard") hide();
     else if (action === "back") backToBar();
     else if (action === "start") void startChat();
     else if (action === "send") void sendChat();
@@ -1669,7 +1719,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
   const onPointerDown = (event: QuoteEvent) => {
     if (inside(event) || mode === "hidden") return;
     if (mode === "ask" && askField.value.trim()) return;
-    if (mode === "chat") return;
+    if (mode === "chat" || mode === "chip") return;
     hide();
   };
   const onPointerUp = (event: QuoteEvent) => {
@@ -1701,6 +1751,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
   const onViewportChange = () => {
     if (mode === "bar") scheduleSync();
     else if (mode === "ask" || mode === "chat") keepOnScreen();
+    else if (mode === "chip") placeChip();
   };
 
   dom.addEventListener("pointerdown", onPointerDown, true);
