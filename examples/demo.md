@@ -15,6 +15,7 @@ $$
 | Markdown | [demo.md](demo.md) |
 | HTML | [demo.html](demo.html) |
 | HTML with scripts | [scripted.html](scripted.html) |
+| Interactive waveform | [waveform-explorer.html](waveform-explorer.html) |
 | Word | [demo.docx](demo.docx) |
 
 Inline image:
