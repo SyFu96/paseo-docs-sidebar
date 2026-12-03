@@ -125,9 +125,11 @@ export function DocsPanel({ theme, layout, workspaceId, host, tab, navigation }:
   const [dragWidth, setDragWidth] = useState<number | null>(null);
   const openDocRef = useRef<(path: string) => void>(() => {});
   const stateRef = useRef(state);
+  const quoteChatRef = useRef(state.quoteChat);
   updateRef.current = update;
   compactRef.current = layout.compact;
   stateRef.current = state;
+  quoteChatRef.current = state.quoteChat;
 
   // The selection bar is installed once per mounted preview. The callbacks read refs, so the
   // active document and host navigation stay current without reinstalling the overlay.
@@ -139,6 +141,8 @@ export function DocsPanel({ theme, layout, workspaceId, host, tab, navigation }:
       workspaceId,
       getPaseo: () => paseoRef.current,
       documentPath: () => stateRef.current.active,
+      initialChat: quoteChatRef.current,
+      onChatChange: (quoteChat) => updateRef.current({ quoteChat }),
       openAgent: navigation
         ? (agentId) => navigationRef.current?.openAgent({ agentId })
         : undefined,

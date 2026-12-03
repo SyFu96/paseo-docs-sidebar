@@ -717,6 +717,10 @@ export interface DocQuoteInstallerOptions {
   workspaceId: string;
   getPaseo(): PluginPaseoApi;
   documentPath(): string | null;
+  /** Restores the last quote chat after a panel reload or app restart. */
+  initialChat?: { agentId: string; title: string } | null;
+  /** Keeps the last quote chat in the explorer tab state; null ends it. */
+  onChatChange?(chat: { agentId: string; title: string } | null): void;
   /** Opens the child agent as a normal tab, when the host supports navigation. */
   openAgent?(agentId: string): void;
 }
@@ -1396,6 +1400,11 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     host.style.setProperty("display", "none", "important");
   };
 
+  const discardChat = () => {
+    options.onChatChange?.(null);
+    hide();
+  };
+
   const backToBar = () => {
     if (!snapshot) return;
     setMode("bar");
@@ -1487,7 +1496,22 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     button("permission").hidden = !options.openAgent;
     applyPalette(snapshot?.anchor ?? surface);
     host.style.setProperty("display", "block", "important");
-    if (snapshot) place(snapshot.last, "below");
+    if (snapshot) {
+      place(snapshot.last, "below");
+    } else {
+      const box = container.getBoundingClientRect();
+      place(
+        {
+          top: box.top + 24,
+          bottom: box.top + 24,
+          left: box.left + 24,
+          right: box.left + 24,
+          width: 0,
+          height: 0,
+        },
+        "below",
+      );
+    }
     updateSend();
     messages.innerHTML = "";
     chatField.focus({ preventScroll: true });
@@ -1590,6 +1614,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
         agentId: result.agentId,
         title: `文档对话 · ${fileName(current.path)}`,
       };
+      options.onChatChange?.(chat);
       openChat();
     } catch (cause) {
       setBusy(false);
@@ -1632,7 +1657,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
   const openAgentTab = () => {
     if (!chat || !options.openAgent) return;
     const agentId = chat.agentId;
-    hide();
+    discardChat();
     options.openAgent(agentId);
   };
 
@@ -1642,7 +1667,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     else if (action === "close") hide();
     else if (action === "minimize") minimize();
     else if (action === "restore") restoreChat();
-    else if (action === "discard") hide();
+    else if (action === "discard") discardChat();
     else if (action === "back") backToBar();
     else if (action === "start") void startChat();
     else if (action === "send") void sendChat();
@@ -1686,7 +1711,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
-      hide();
+      minimize();
       return;
     }
     if (event.key !== "Enter" || event.shiftKey || event.altKey) return;
@@ -1760,6 +1785,15 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
   dom.addEventListener("selectionchange", onSelectionChange);
   win.addEventListener("scroll", onViewportChange, true);
   win.addEventListener("resize", onViewportChange);
+
+  if (options.initialChat) {
+    chat = options.initialChat;
+    restoreTitle.textContent = chat.title;
+    setMode("chip");
+    applyPalette(surface);
+    host.style.setProperty("display", "block", "important");
+    placeChip();
+  }
 
   return () => {
     drag = null;
