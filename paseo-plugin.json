@@ -10,6 +10,8 @@
     }
   },
   "media": [
+    "assets/demo.mp4",
+    "assets/overview.png",
     "assets/screenshot-quote.png",
     "assets/screenshot-quote-model.png",
     "assets/screenshot-quote-table.png",

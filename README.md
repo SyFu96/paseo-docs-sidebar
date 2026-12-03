@@ -2,7 +2,9 @@
 
 A Paseo plugin that turns the right explorer into a document workspace beside your agents: open a file from an agent's answer in the sidebar, browse the workspace tree, keep documents open as tabs, and quote any selected passage into a side chat.
 
-![Quote & ask in the Docs sidebar](assets/screenshot-quote.png)
+![Docs sidebar demo](assets/demo-quote.gif)
+
+37-second demo: [English](assets/demo.mp4) · [中文](assets/demo-zh.mp4)
 
 ## What it does
 
@@ -11,7 +13,7 @@ A Paseo plugin that turns the right explorer into a document workspace beside yo
 - Word documents (`.docx`, `.docm`) as a simplified reading view with headings, basic formatting, tables, and embedded images on desktop.
 - HTML and PDF previews in an isolated document frame on desktop.
 - Find in the current document from the toolbar search field: Markdown preview, Markdown source, and Word reading views.
-- On the desktop client, click a local document link in an agent message to open it in the Docs panel instead of the center file tab. Ctrl/Cmd+click keeps Paseo's default behavior. Paths written relative to a subdirectory resolve to the unique matching file; ambiguous or missing paths show an error instead of guessing.
+- On the desktop client, open a local document from an agent message in the Docs panel: with the Docs panel closed, the link keeps Paseo's native file tab; with it open, the same link opens beside the chat instead of the center file tab. Ctrl/Cmd+click keeps Paseo's default behavior. Paths written relative to a subdirectory resolve to the unique matching file; ambiguous or missing paths show an error instead of guessing.
 - Images inline; other text files as source.
 - Relative document links in a Markdown preview open as new tabs in the same panel on the desktop client.
 - Quote a passage on the desktop client: select text in a Markdown preview or a text source view, then choose **Quote & ask** in the small bar. A compact side window asks a child agent in the same workspace, inheriting the most recent agent's provider and model, and streams the answer. Continue the conversation there, copy the quote, or open the child agent as a regular tab. The quote card defaults to that model and also offers a provider-grouped, searchable model picker with thinking levels; a selected model can start a quote even when the workspace has no agent yet. The side chat renders pipe tables and LaTeX math, and it can be dragged by its header, resized from the bottom-right corner, or collapsed with **—**; the **×** in the window header or on the **Document chat** pill ends the side chat, while the pill restores it. The last quote chat is stored with the explorer tab and scoped to its workspace, so the pill survives a panel reload or app restart, hides in another workspace, and returns when you switch back. The pill is also hidden whenever its Docs panel is not visible.
@@ -21,6 +23,8 @@ A Paseo plugin that turns the right explorer into a document workspace beside yo
 - The explorer is workspace-scoped, so switching agent sessions keeps the document area.
 
 ## Screenshots
+
+![File tree, document tabs, and interactive previews](assets/overview.png)
 
 ![Quote a passage and ask an agent in the side chat](assets/screenshot-quote.png)
 
