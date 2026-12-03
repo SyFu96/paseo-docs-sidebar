@@ -1,6 +1,6 @@
 # Docs sidebar — read & ask
 
-A Paseo plugin that turns the right explorer into a document workspace beside your agents: a workspace file tree, document tabs, rendered previews, and Quote & ask from any selected passage.
+A Paseo plugin that turns the right explorer into a document workspace beside your agents: open a file from an agent's answer in the sidebar, browse the workspace tree, keep documents open as tabs, and quote any selected passage into a side chat.
 
 ![Quote & ask in the Docs sidebar](assets/screenshot-quote.png)
 
