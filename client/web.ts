@@ -1058,6 +1058,7 @@ const DOC_QUOTE_MARKUP = `
       <span class="chat-status"></span>
       <button data-action="open-tab" class="link" title="在标签页打开" aria-label="在标签页打开" hidden>打开</button>
       <button data-action="minimize" class="icon-only" title="收起窗口" aria-label="收起窗口">—</button>
+      <button data-action="discard" class="icon-only" title="结束引用对话" aria-label="结束引用对话">✕</button>
     </div>
     <div class="messages" role="log"></div>
     <div class="chat-error" role="alert"></div>

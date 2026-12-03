@@ -1,8 +1,8 @@
 {
   "name": "docs-sidebar",
   "private": true,
-  "version": "1.6.9",
-  "description": "A document workspace in Paseo's right explorer with a file tree, document tabs, rendered previews, and quote-to-agent chat.",
+  "version": "1.6.10",
+  "description": "Read and discuss documents beside your agents: a workspace file tree, document tabs, rendered previews, and a Quote & ask side chat for any selected passage.",
   "license": "MIT",
   "repository": {
     "type": "git",
