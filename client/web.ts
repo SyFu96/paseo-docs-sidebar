@@ -607,6 +607,9 @@ interface QuoteEvent {
   readonly metaKey?: boolean;
   readonly altKey?: boolean;
   readonly isComposing?: boolean;
+  readonly pointerId?: number;
+  readonly clientX?: number;
+  readonly clientY?: number;
   preventDefault(): void;
   stopPropagation(): void;
   composedPath?(): QuoteNode[];
@@ -643,7 +646,10 @@ interface QuoteElement extends QuoteNode {
   closest(selector: string): QuoteElement | null;
   querySelector(selector: string): QuoteElement | null;
   setAttribute(name: string, value: string): void;
+  removeAttribute(name: string): void;
   getAttribute(name: string): string | null;
+  setPointerCapture?(pointerId: number): void;
+  releasePointerCapture?(pointerId: number): void;
   appendChild<Child extends QuoteNode>(child: Child): Child;
   remove(): void;
   focus(options?: { preventScroll?: boolean }): void;
@@ -779,6 +785,8 @@ button:disabled { opacity: 0.4; cursor: default; }
 .card { display: none; flex-direction: column; gap: 8px; width: min(460px, calc(100vw - 16px)); padding: 10px; }
 .panel[data-mode="ask"] .card { display: flex; }
 .head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.card .head, .chat .head { cursor: grab; }
+.panel[data-dragging="true"], .panel[data-dragging="true"] .head, .panel[data-dragging="true"] button { cursor: grabbing !important; }
 .title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .kicker { flex: 0 0 auto; color: var(--dq-muted); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; }
 .path { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dq-faint); font-size: 11px; }
@@ -1096,6 +1104,16 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
   let busy = false;
   let syncTimer = 0;
   let flashTimer = 0;
+  let drag: {
+    pointerId: number;
+    startX: number;
+    startY: number;
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+    header: QuoteElement;
+  } | null = null;
 
   const setMode = (next: DocQuoteMode) => {
     mode = next;
@@ -1190,6 +1208,67 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     return node.nodeType === 1 ? (node as QuoteElement) : node.parentElement;
   };
 
+  const onDragStart = (event: QuoteEvent) => {
+    const target = elementOf(event.target);
+    if (!target || target.closest("button")) return;
+    const header = target.closest(".chat .head, .card .head");
+    if (!header || event.clientX === undefined || event.clientY === undefined) return;
+    const box = host.getBoundingClientRect();
+    drag = {
+      pointerId: event.pointerId ?? -1,
+      startX: event.clientX,
+      startY: event.clientY,
+      left: box.left,
+      top: box.top,
+      width: box.width,
+      height: box.height,
+      header,
+    };
+    event.preventDefault();
+    event.stopPropagation();
+    panel.setAttribute("data-dragging", "true");
+    try {
+      if (drag.pointerId >= 0) header.setPointerCapture?.(drag.pointerId);
+    } catch {
+      // Pointer capture is best-effort; the document listeners still receive the drag.
+    }
+  };
+
+  const onDragMove = (event: QuoteEvent) => {
+    if (!drag) return;
+    if (drag.pointerId >= 0 && event.pointerId !== undefined && event.pointerId !== drag.pointerId) {
+      return;
+    }
+    if (event.clientX === undefined || event.clientY === undefined) return;
+    event.preventDefault();
+    const left = clampQuote(
+      drag.left + event.clientX - drag.startX,
+      8,
+      win.innerWidth - drag.width - 8,
+    );
+    const top = clampQuote(
+      drag.top + event.clientY - drag.startY,
+      8,
+      win.innerHeight - drag.height - 8,
+    );
+    host.style.setProperty("left", `${Math.round(left)}px`, "important");
+    host.style.setProperty("top", `${Math.round(top)}px`, "important");
+  };
+
+  const onDragEnd = (event: QuoteEvent) => {
+    if (!drag) return;
+    if (drag.pointerId >= 0 && event.pointerId !== undefined && event.pointerId !== drag.pointerId) {
+      return;
+    }
+    try {
+      if (drag.pointerId >= 0) drag.header.releasePointerCapture?.(drag.pointerId);
+    } catch {
+      // The capture may already be gone after pointercancel.
+    }
+    drag = null;
+    panel.removeAttribute("data-dragging");
+  };
+
   const codeLanguage = (block: QuoteElement | null): string | null => {
     if (!block) return null;
     const direct =
@@ -1259,6 +1338,8 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
 
   const hide = () => {
     win.clearTimeout(flashTimer);
+    drag = null;
+    panel.removeAttribute("data-dragging");
     stopChat();
     setMode("hidden");
     snapshot = null;
@@ -1531,7 +1612,11 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     if (action && !target!.disabled) runAction(action);
   };
   panel.addEventListener("mousedown", onPanelPointerDown);
+  panel.addEventListener("pointerdown", onDragStart);
   panel.addEventListener("click", onPanelClick);
+  dom.addEventListener("pointermove", onDragMove, true);
+  dom.addEventListener("pointerup", onDragEnd, true);
+  dom.addEventListener("pointercancel", onDragEnd, true);
 
   const onAskKeyDown = (event: QuoteEvent) => {
     if (event.isComposing) return;
@@ -1602,8 +1687,20 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
       host.style.setProperty("display", "none", "important");
     }
   };
+  const keepOnScreen = () => {
+    const box = host.getBoundingClientRect();
+    const left = clampQuote(box.left, 8, win.innerWidth - box.width - 8);
+    const top = clampQuote(box.top, 8, win.innerHeight - box.height - 8);
+    if (Math.abs(left - box.left) >= 1) {
+      host.style.setProperty("left", `${Math.round(left)}px`, "important");
+    }
+    if (Math.abs(top - box.top) >= 1) {
+      host.style.setProperty("top", `${Math.round(top)}px`, "important");
+    }
+  };
   const onViewportChange = () => {
     if (mode === "bar") scheduleSync();
+    else if (mode === "ask" || mode === "chat") keepOnScreen();
   };
 
   dom.addEventListener("pointerdown", onPointerDown, true);
@@ -1614,16 +1711,21 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
   win.addEventListener("resize", onViewportChange);
 
   return () => {
+    drag = null;
     stopChat();
     win.clearTimeout(syncTimer);
     win.clearTimeout(flashTimer);
     dom.removeEventListener("pointerdown", onPointerDown, true);
     dom.removeEventListener("pointerup", onPointerUp, true);
+    dom.removeEventListener("pointermove", onDragMove, true);
+    dom.removeEventListener("pointerup", onDragEnd, true);
+    dom.removeEventListener("pointercancel", onDragEnd, true);
     dom.removeEventListener("keyup", onKeyUp, true);
     dom.removeEventListener("selectionchange", onSelectionChange);
     win.removeEventListener("scroll", onViewportChange, true);
     win.removeEventListener("resize", onViewportChange);
     panel.removeEventListener("mousedown", onPanelPointerDown);
+    panel.removeEventListener("pointerdown", onDragStart);
     panel.removeEventListener("click", onPanelClick);
     askField.removeEventListener("keydown", onAskKeyDown);
     chatField.removeEventListener("keydown", onChatKeyDown);

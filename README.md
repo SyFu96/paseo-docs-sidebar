@@ -14,7 +14,7 @@ A Paseo plugin that adds a document workspace to the right explorer: a workspace
 - On the desktop client, click a local document link in an agent message to open it in the Docs panel instead of the center file tab. Ctrl/Cmd+click keeps Paseo's default behavior. Paths written relative to a subdirectory resolve to the unique matching file; ambiguous or missing paths show an error instead of guessing.
 - Images inline; other text files as source.
 - Relative document links in a Markdown preview open as new tabs in the same panel on the desktop client.
-- Quote a passage on the desktop client: select text in a Markdown preview or a text source view, then choose **Quote & ask** in the small bar. A compact side window asks a child agent in the same workspace, inheriting the most recent agent's provider and model, and streams the answer. Continue the conversation there, copy the quote, or open the child agent as a regular tab.
+- Quote a passage on the desktop client: select text in a Markdown preview or a text source view, then choose **Quote & ask** in the small bar. A compact side window asks a child agent in the same workspace, inheriting the most recent agent's provider and model, and streams the answer. Continue the conversation there, copy the quote, or open the child agent as a regular tab. Drag the side window by its header to move it.
 - Open documents, expanded folders, and tree visibility persist per explorer tab.
 - The file tree divider can be dragged to resize it; the width persists per explorer tab.
 - A searchable document drawer lists every open document with full file names, closes individual documents or all of them, and keeps the active tab in view.
