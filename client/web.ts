@@ -2352,7 +2352,9 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
   const openAgentTab = () => {
     if (!chat || !options.openAgent) return;
     const agentId = chat.agentId;
-    discardChat();
+    // Keep the quote chat alive and collapse it into the pill. Opening the child as a regular
+    // tab switches away from the Docs panel; the pill returns when the panel is visible again.
+    minimize();
     options.openAgent(agentId);
   };
 
