@@ -89,11 +89,11 @@
 
 **画外音**：
 
-> 插件叫 Docs sidebar — read & ask，已经在 Paseo 市场提交。  
-> 现在可以直接从 GitHub 安装：`paseo plugin add git:SyFu96/paseo-docs-sidebar`。  
+> 插件叫 Docs sidebar — read & ask，已经在 Paseo 市场上架。  
+> 安装：`paseo plugin add syfu96/docs-sidebar`；GitHub 备用是 `paseo plugin add git:SyFu96/paseo-docs-sidebar`。  
 > 如果你经常一边读文档一边问 agent，试试看，评论区告诉我你最想要的功能。
 
-**屏幕字**：`paseo plugin add git:SyFu96/paseo-docs-sidebar`
+**屏幕字**：`paseo plugin add syfu96/docs-sidebar`
 
 ## 录制/剪辑素材
 

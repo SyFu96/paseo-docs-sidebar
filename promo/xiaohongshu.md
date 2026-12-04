@@ -28,9 +28,11 @@
 侧栏没开时，点文件链接走的是 Paseo 原生文件标签，聊天会被挤走；  
 打开 Docs 侧栏后，同一个链接才会在侧栏打开。
 
-安装（市场审核中，先从 GitHub 装）：
+安装：
 
-`paseo plugin add git:SyFu96/paseo-docs-sidebar`
+`paseo plugin add syfu96/docs-sidebar`
+
+GitHub 备用：`paseo plugin add git:SyFu96/paseo-docs-sidebar`
 
 你平时读长文档会怎么问 agent？评论区聊聊。
 
@@ -55,6 +57,6 @@
 
 ## 置顶评论
 
-> 安装命令：`paseo plugin add git:SyFu96/paseo-docs-sidebar`  
-> 市场审核中，通过后可以直接 `paseo plugin add syfu96/docs-sidebar`。  
+> 安装命令：`paseo plugin add syfu96/docs-sidebar`  
+> GitHub 备用：`paseo plugin add git:SyFu96/paseo-docs-sidebar`。  
 > 想看哪部分细节可以告诉我，我再录一条。

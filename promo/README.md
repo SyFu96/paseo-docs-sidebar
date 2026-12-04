@@ -10,16 +10,16 @@ Marketing assets for the v1.6.15 launch. None of this is part of the plugin pack
 
 ## Install command
 
-Until the marketplace listing is live:
-
-```bash
-paseo plugin add git:SyFu96/paseo-docs-sidebar
-```
-
-After the listing is live:
+The marketplace listing is live:
 
 ```bash
 paseo plugin add syfu96/docs-sidebar
+```
+
+GitHub fallback:
+
+```bash
+paseo plugin add git:SyFu96/paseo-docs-sidebar
 ```
 
 ## One-line pitch

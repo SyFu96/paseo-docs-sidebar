@@ -12,7 +12,7 @@ Attach `assets/demo.mp4` (or `assets/demo-quote.gif` if the server prefers a lig
 > - Select a passage → Quote & ask → pick a provider/model/thinking level → the answer streams in a side chat.
 > - Markdown / Word / HTML / PDF previews, file tree, tabs, in-document find, tables, math.
 >
-> 37s demo attached. Install: `paseo plugin add git:SyFu96/paseo-docs-sidebar`
+> 37s demo attached. Install: `paseo plugin add syfu96/docs-sidebar` (GitHub fallback: `paseo plugin add git:SyFu96/paseo-docs-sidebar`)
 >
 > I’d love feedback on the quote flow and the sidebar behavior — especially if you read long specs or research notes.
 
@@ -45,7 +45,7 @@ Attach `assets/demo.mp4` or a 20s cut.
 >
 > 37s demo 👇
 >
-> `paseo plugin add git:SyFu96/paseo-docs-sidebar`
+> `paseo plugin add syfu96/docs-sidebar`
 
 ## Show HN draft (optional)
 
@@ -66,6 +66,6 @@ Body:
 ## Posting notes
 
 - Attach the video file directly to Discord/X; don’t rely on a raw GitHub link.
-- Use the GitHub install command until the marketplace listing is live.
+- The marketplace listing is live; use `paseo plugin add syfu96/docs-sidebar`. The GitHub command remains a fallback.
 - Ask for feedback, not just installs; Paseo’s community is small and specific.
 - Don’t claim “quote from PDF”; the quote feature is for Markdown/text source.
