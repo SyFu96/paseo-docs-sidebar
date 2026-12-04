@@ -19,6 +19,7 @@ A Paseo plugin that turns the right explorer into a document workspace beside yo
 - Quote a passage on the desktop client: select text in a Markdown preview or a text source view, then choose **Quote & ask** in the small bar. A compact side window asks a child agent in the same workspace, inheriting the most recent agent's provider and model, and streams the answer. Continue the conversation there, copy the quote, or open the child agent as a regular tab. The quote card defaults to that model and also offers a provider-grouped, searchable model picker with thinking levels; a selected model can start a quote even when the workspace has no agent yet. The side chat renders pipe tables and LaTeX math, and it can be dragged by its header, resized from the bottom-right corner, or collapsed with **—**; the **×** in the window header or on the **Document chat** pill ends the side chat, while the pill restores it. The last quote chat is stored with the explorer tab and scoped to its workspace, so the pill survives a panel reload or app restart, hides in another workspace, and returns when you switch back. The pill is also hidden whenever its Docs panel is not visible.
 - Open documents, expanded folders, and tree visibility persist per explorer tab.
 - The file tree divider can be dragged to resize it; the width persists per explorer tab.
+- Right-click a file in the tree to copy its relative or absolute path. The menu follows the selected UI language.
 - A searchable document drawer lists every open document with full file names, closes individual documents or all of them, and keeps the active tab in view.
 - The explorer is workspace-scoped, so switching agent sessions keeps the document area.
 - Switch the whole sidebar between Chinese and English from the toolbar. The choice is stored with the explorer tab.
@@ -36,6 +37,8 @@ A Paseo plugin that turns the right explorer into a document workspace beside yo
 ![In-document find](assets/screenshot-search.png)
 
 ![Open documents drawer](assets/screenshot-documents.png)
+
+![Right-click a file to copy its relative or absolute path](assets/screenshot-copy-path.png)
 
 ## Requirements
 

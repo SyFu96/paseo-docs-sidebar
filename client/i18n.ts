@@ -41,6 +41,11 @@ const zh = {
   "tree.searching": "搜索中…",
   "tree.searchFailed": "搜索失败",
   "tree.noMatches": "没有匹配的文件",
+  "tree.copyRelative": "复制相对路径",
+  "tree.copyAbsolute": "复制绝对路径",
+  "tree.copied": "已复制路径",
+  "tree.copyFailed": "复制失败",
+  "tree.closeMenu": "关闭菜单",
 
   "preview.unsupported": "该文件类型不支持预览",
   "preview.readFailed": "读取文件失败：{path}",
@@ -140,6 +145,11 @@ const en: Record<DocsMessageKey, string> = {
   "tree.searching": "Searching…",
   "tree.searchFailed": "Search failed",
   "tree.noMatches": "No matching files",
+  "tree.copyRelative": "Copy relative path",
+  "tree.copyAbsolute": "Copy absolute path",
+  "tree.copied": "Path copied",
+  "tree.copyFailed": "Copy failed",
+  "tree.closeMenu": "Close menu",
 
   "preview.unsupported": "This file type cannot be previewed",
   "preview.readFailed": "Could not read file: {path}",

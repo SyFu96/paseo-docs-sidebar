@@ -22,7 +22,8 @@
     "assets/screenshot-html-interactive.png",
     "assets/screenshot-html-select.png",
     "assets/screenshot-word.png",
-    "assets/screenshot-file-tree.png"
+    "assets/screenshot-file-tree.png",
+    "assets/screenshot-copy-path.png"
   ],
   "requirements": {
     "paseo": ">=0.17.4"

@@ -1,8 +1,8 @@
 import { useRpc } from "@getpaseo/plugin/client";
-import { Icon } from "@getpaseo/plugin/client/ui";
+import { Icon, copyText, useToast } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
-import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { useEffect, useRef, useState, type ComponentRef } from "react";
+import { Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import {
   docKind,
@@ -12,9 +12,30 @@ import {
 } from "../shared/docs";
 import { useDebouncedValue } from "./hooks";
 import { useDocsI18n } from "./i18n-react";
+import { interceptEscapeKey } from "./web";
 
 const ROW_HEIGHT = 28;
 const INDENT = 14;
+const TREE_PATH_TESTID = "docs-tree-path:";
+const CONTEXT_MENU_WIDTH = 190;
+const CONTEXT_MENU_HEIGHT = 84;
+
+interface TreeContextEvent {
+  preventDefault(): void;
+  clientX: number;
+  clientY: number;
+  target:
+    | {
+        closest(selector: string): { getAttribute(name: string): string | null } | null;
+      }
+    | null;
+}
+
+interface TreeContextNode {
+  addEventListener(type: "contextmenu", listener: (event: TreeContextEvent) => void): void;
+  removeEventListener(type: "contextmenu", listener: (event: TreeContextEvent) => void): void;
+  getBoundingClientRect(): { left: number; top: number; width: number; height: number };
+}
 
 interface FileTreeProps {
   root: string;
@@ -28,10 +49,54 @@ interface FileTreeProps {
 
 export function FileTree({ root, hostId, active, expanded, theme, onToggle, onOpen }: FileTreeProps) {
   const { t } = useDocsI18n();
+  const toast = useToast();
   const [filter, setFilter] = useState("");
+  const [menu, setMenu] = useState<{ path: string; x: number; y: number } | null>(null);
+  const treeRef = useRef<ComponentRef<typeof View>>(null);
   const query = useDebouncedValue(filter.trim(), 200);
+
+  useEffect(() => {
+    if (Platform.OS !== "web") return;
+    const node = treeRef.current as unknown as TreeContextNode | null;
+    if (!node?.addEventListener) return;
+    const handleContextMenu = (event: TreeContextEvent) => {
+      const target = event.target?.closest?.(`[data-testid^="${TREE_PATH_TESTID}"]`);
+      const testID = target?.getAttribute("data-testid");
+      const path = testID?.slice(TREE_PATH_TESTID.length);
+      if (!path) return;
+      event.preventDefault();
+      const rect = node.getBoundingClientRect();
+      setMenu({
+        path,
+        x: Math.max(
+          6,
+          Math.min(event.clientX - rect.left, rect.width - CONTEXT_MENU_WIDTH - 6),
+        ),
+        y: Math.max(
+          6,
+          Math.min(event.clientY - rect.top, rect.height - CONTEXT_MENU_HEIGHT - 6),
+        ),
+      });
+    };
+    node.addEventListener("contextmenu", handleContextMenu);
+    return () => node.removeEventListener("contextmenu", handleContextMenu);
+  }, []);
+
+  useEffect(() => {
+    if (!menu) return;
+    return interceptEscapeKey(() => setMenu(null));
+  }, [menu]);
+
+  const copyPath = (relative: string, absolute: boolean) => {
+    const value = absolute ? absolutePath(root, relative) : relative;
+    setMenu(null);
+    void copyText(value)
+      .then(() => toast.show(t("tree.copied"), { variant: "success", durationMs: 1600 }))
+      .catch(() => toast.error(t("tree.copyFailed")));
+  };
+
   return (
-    <View style={{ flex: 1, minWidth: 0 }}>
+    <View ref={treeRef} style={{ flex: 1, minWidth: 0, position: "relative" }}>
       <View style={{ paddingHorizontal: 8, paddingBottom: 6 }}>
         <TextInput
           value={filter}
@@ -56,9 +121,14 @@ export function FileTree({ root, hostId, active, expanded, theme, onToggle, onOp
           active={active}
           theme={theme}
           onOpen={onOpen}
+          onScrollStart={() => setMenu(null)}
         />
       ) : (
-        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 12 }}>
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={{ paddingBottom: 12 }}
+          onScrollBeginDrag={() => setMenu(null)}
+        >
           <DirectoryChildren
             root={root}
             hostId={hostId}
@@ -72,6 +142,46 @@ export function FileTree({ root, hostId, active, expanded, theme, onToggle, onOp
           />
         </ScrollView>
       )}
+      {menu ? (
+        <>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t("tree.closeMenu")}
+            onPress={() => setMenu(null)}
+            style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 70 }}
+          />
+          <View
+            style={{
+              position: "absolute",
+              left: menu.x,
+              top: menu.y,
+              zIndex: 80,
+              minWidth: CONTEXT_MENU_WIDTH,
+              paddingVertical: 4,
+              borderWidth: 1,
+              borderColor: theme.colors.border,
+              borderRadius: 8,
+              backgroundColor: theme.colors.surface0,
+              shadowColor: "#000000",
+              shadowOpacity: 0.18,
+              shadowRadius: 12,
+              shadowOffset: { width: 0, height: 4 },
+              elevation: 8,
+            }}
+          >
+            <ContextMenuItem
+              theme={theme}
+              label={t("tree.copyRelative")}
+              onPress={() => copyPath(menu.path, false)}
+            />
+            <ContextMenuItem
+              theme={theme}
+              label={t("tree.copyAbsolute")}
+              onPress={() => copyPath(menu.path, true)}
+            />
+          </View>
+        </>
+      ) : null}
     </View>
   );
 }
@@ -162,6 +272,7 @@ function SearchResults({
   active,
   theme,
   onOpen,
+  onScrollStart,
 }: {
   root: string;
   hostId: string;
@@ -169,6 +280,7 @@ function SearchResults({
   active: string | null;
   theme: PluginTheme;
   onOpen(path: string): void;
+  onScrollStart(): void;
 }) {
   const { t } = useDocsI18n();
   const searchFiles = useRpc(searchFilesRpc);
@@ -183,7 +295,11 @@ function SearchResults({
     return <MutedRow depth={0} theme={theme} label={t("tree.noMatches")} />;
   }
   return (
-    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 12 }}>
+    <ScrollView
+      style={{ flex: 1 }}
+      contentContainerStyle={{ paddingBottom: 12 }}
+      onScrollBeginDrag={onScrollStart}
+    >
       {results.data.entries.map((entry) => (
         <FileRow
           key={entry.path}
@@ -218,6 +334,7 @@ function FileRow({
       icon={iconForPath(entry.path)}
       label={entry.name}
       active={active}
+      dataPath={entry.path}
       onPress={onPress}
     />
   );
@@ -230,6 +347,7 @@ function TreeRow({
   label,
   active,
   folder,
+  dataPath,
   onPress,
 }: {
   depth: number;
@@ -238,12 +356,14 @@ function TreeRow({
   label: string;
   active: boolean;
   folder?: boolean;
+  dataPath?: string;
   onPress(): void;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      testID={dataPath ? `${TREE_PATH_TESTID}${dataPath}` : undefined}
       onPress={onPress}
       style={({ pressed }) => ({
         height: ROW_HEIGHT,
@@ -275,6 +395,37 @@ function TreeRow({
       </Text>
     </Pressable>
   );
+}
+
+function ContextMenuItem({
+  theme,
+  label,
+  onPress,
+}: {
+  theme: PluginTheme;
+  label: string;
+  onPress(): void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        paddingHorizontal: 10,
+        paddingVertical: 8,
+        backgroundColor: pressed ? theme.colors.surface2 : "transparent",
+      })}
+    >
+      <Text style={{ color: theme.colors.foreground, fontSize: 12 }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+function absolutePath(root: string, relative: string): string {
+  const separator = root.includes("\\") || /^[A-Za-z]:/.test(root) ? "\\" : "/";
+  const base = root.replace(/[\\/]+$/, "");
+  return `${base}${separator}${relative.split("/").join(separator)}`;
 }
 
 function MutedRow({ depth, theme, label }: { depth: number; theme: PluginTheme; label: string }) {
