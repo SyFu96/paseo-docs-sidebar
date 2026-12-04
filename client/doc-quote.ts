@@ -1,4 +1,5 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
+import { translate, type DocsLanguage } from "./i18n";
 
 type PaseoApi = PluginClientContext["paseo"];
 type AgentHandle = ReturnType<PaseoApi["agents"]["ref"]>;
@@ -17,8 +18,7 @@ export interface DocChatTurn {
 }
 
 const CONTEXT_LIMIT = 20_000;
-const DEFAULT_QUESTION = "请解释这段内容。";
-const SIDE_CHAT_TITLE_PREFIX = "文档提问 · ";
+const SIDE_CHAT_TITLE_PREFIXES = ["文档提问 · ", "Doc chat · "];
 
 /**
  * The snippet a quote becomes in a prompt or a message box. Multi-line code keeps a fence;
@@ -41,13 +41,16 @@ export function formatDocQuote(source: DocQuoteSource): string {
 }
 
 /** Short, single-line title for the child agent created from a quote. */
-export function docChatTitle(path: string, question: string): string {
+export function docChatTitle(
+  path: string,
+  question: string,
+  language: DocsLanguage,
+): string {
   const name = fileName(path);
   const line = question.trim().split("\n")[0] ?? "";
   const short = line.length > 36 ? `${line.slice(0, 35)}…` : line;
-  return short
-    ? `${SIDE_CHAT_TITLE_PREFIX}${name} · ${short}`
-    : `${SIDE_CHAT_TITLE_PREFIX}${name}`;
+  const prefix = translate(language, "docQuote.titlePrefix");
+  return short ? `${prefix}${name} · ${short}` : `${prefix}${name}`;
 }
 
 export function fileName(path: string): string {
@@ -63,13 +66,18 @@ export function buildDocChatSystemPrompt(input: {
   path: string;
   quote: string;
   question: string;
+  language: DocsLanguage;
 }): string {
   const quote = clip(input.quote, CONTEXT_LIMIT);
-  const question = input.question.trim() || DEFAULT_QUESTION;
+  const question =
+    input.question.trim() || translate(input.language, "docQuote.defaultQuestion");
   return [
     "You are a side chat opened from the Paseo docs panel while the user reads a document.",
     "The user highlighted a passage and asks about it here, so their main conversation stays focused.",
     "Answer the question about the passage. Be direct and concise, and quote details only when they help.",
+    input.language === "zh"
+      ? "Answer in Simplified Chinese."
+      : "Answer in English.",
     "Do not modify files or run commands that change state unless the user explicitly asks for that in this side chat.",
     "",
     `Document: ${input.path}`,
@@ -91,6 +99,7 @@ export async function startDocSideChat(
     path: string;
     quote: string;
     question: string;
+    language: DocsLanguage;
     selection?: {
       provider: string;
       model: string;
@@ -101,19 +110,18 @@ export async function startDocSideChat(
   const target = await findRecentAgent(paseo, input.workspaceId);
   const selection = input.selection ?? null;
   if (!target && !selection) {
-    throw new Error(
-      "当前工作区还没有对话。请先打开一个 agent，或在引用卡里选择一个模型。",
-    );
+    throw new Error(translate(input.language, "docQuote.noAgent"));
   }
 
   const provider = selection?.provider ?? target?.provider ?? null;
   if (!provider) {
-    throw new Error("没有可用的模型。请在引用卡里选择一个模型。");
+    throw new Error(translate(input.language, "docQuote.noModel"));
   }
   const model = selection?.model ?? target?.model ?? target?.runtimeInfo?.model ?? null;
-  const question = input.question.trim() || DEFAULT_QUESTION;
+  const question =
+    input.question.trim() || translate(input.language, "docQuote.defaultQuestion");
   const quote = input.quote.trim();
-  if (!quote) throw new Error("没有可引用的文字。");
+  if (!quote) throw new Error(translate(input.language, "docQuote.emptyQuote"));
 
   const child = await paseo.workspaces.ref(input.workspaceId).agents.create({
     config: {
@@ -127,10 +135,11 @@ export async function startDocSideChat(
         path: input.path,
         quote,
         question,
+        language: input.language,
       }),
     },
     parent: target?.id,
-    title: docChatTitle(input.path, question),
+    title: docChatTitle(input.path, question, input.language),
     prompt: `${quote}\n\n${question}`,
   });
   return { agentId: child.id, workspaceId: input.workspaceId };
@@ -198,7 +207,7 @@ async function findRecentAgent(
         !agent.internal &&
         !agent.providerUnavailable &&
         agent.status !== "closed" &&
-        agent.title?.startsWith(SIDE_CHAT_TITLE_PREFIX) !== true,
+        !SIDE_CHAT_TITLE_PREFIXES.some((prefix) => agent.title?.startsWith(prefix) === true),
     );
 
   candidates.sort((left, right) => activity(right) - activity(left));

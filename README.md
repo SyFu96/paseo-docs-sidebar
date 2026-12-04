@@ -21,6 +21,7 @@ A Paseo plugin that turns the right explorer into a document workspace beside yo
 - The file tree divider can be dragged to resize it; the width persists per explorer tab.
 - A searchable document drawer lists every open document with full file names, closes individual documents or all of them, and keeps the active tab in view.
 - The explorer is workspace-scoped, so switching agent sessions keeps the document area.
+- Switch the whole sidebar between Chinese and English from the toolbar. The choice is stored with the explorer tab.
 
 ## Screenshots
 

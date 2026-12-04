@@ -11,6 +11,7 @@ import {
   type FileEntry,
 } from "../shared/docs";
 import { useDebouncedValue } from "./hooks";
+import { useDocsI18n } from "./i18n-react";
 
 const ROW_HEIGHT = 28;
 const INDENT = 14;
@@ -26,6 +27,7 @@ interface FileTreeProps {
 }
 
 export function FileTree({ root, hostId, active, expanded, theme, onToggle, onOpen }: FileTreeProps) {
+  const { t } = useDocsI18n();
   const [filter, setFilter] = useState("");
   const query = useDebouncedValue(filter.trim(), 200);
   return (
@@ -34,7 +36,7 @@ export function FileTree({ root, hostId, active, expanded, theme, onToggle, onOp
         <TextInput
           value={filter}
           onChangeText={setFilter}
-          placeholder="筛选文件"
+          placeholder={t("tree.filter")}
           placeholderTextColor={theme.colors.foregroundMuted}
           style={{
             height: 28,
@@ -97,6 +99,7 @@ function DirectoryChildren({
   onToggle,
   onOpen,
 }: DirectoryChildrenProps) {
+  const { t } = useDocsI18n();
   const listDirectory = useRpc(listDirectoryRpc);
   const listing = useQuery({
     queryKey: ["docs", "list", hostId, root, dirPath],
@@ -104,10 +107,10 @@ function DirectoryChildren({
     staleTime: 10_000,
   });
   if (listing.isPending) {
-    return <MutedRow depth={depth} theme={theme} label="加载中…" />;
+    return <MutedRow depth={depth} theme={theme} label={t("tree.loading")} />;
   }
   if (listing.isError) {
-    return <MutedRow depth={depth} theme={theme} label="读取失败" />;
+    return <MutedRow depth={depth} theme={theme} label={t("tree.loadFailed")} />;
   }
   return (
     <>
@@ -167,16 +170,17 @@ function SearchResults({
   theme: PluginTheme;
   onOpen(path: string): void;
 }) {
+  const { t } = useDocsI18n();
   const searchFiles = useRpc(searchFilesRpc);
   const results = useQuery({
     queryKey: ["docs", "search", hostId, root, query],
     queryFn: () => searchFiles({ root, query, limit: 200 }),
     staleTime: 5_000,
   });
-  if (results.isPending) return <MutedRow depth={0} theme={theme} label="搜索中…" />;
-  if (results.isError) return <MutedRow depth={0} theme={theme} label="搜索失败" />;
+  if (results.isPending) return <MutedRow depth={0} theme={theme} label={t("tree.searching")} />;
+  if (results.isError) return <MutedRow depth={0} theme={theme} label={t("tree.searchFailed")} />;
   if (results.data.entries.length === 0) {
-    return <MutedRow depth={0} theme={theme} label="没有匹配的文件" />;
+    return <MutedRow depth={0} theme={theme} label={t("tree.noMatches")} />;
   }
   return (
     <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 12 }}>

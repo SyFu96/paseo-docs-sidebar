@@ -10,6 +10,12 @@ import {
   type DocChatTurn,
   type DocQuoteSource,
 } from "./doc-quote";
+import {
+  translate,
+  translateError,
+  type DocsLanguage,
+  type DocsMessageKey,
+} from "./i18n";
 
 // The plugin typechecks without the DOM library, so declare only what this module uses.
 declare const Blob: {
@@ -748,6 +754,7 @@ export interface DocQuoteInstallerOptions {
   workspaceId: string;
   /** Workspace directory, used to resolve provider models for the quote card. */
   workspaceRoot?: string;
+  language: DocsLanguage;
   getPaseo(): PluginPaseoApi;
   /** Converts TeX math to MathML placeholders for the side chat. */
   renderMath?(text: string): Promise<{
@@ -773,6 +780,8 @@ interface DocSelectionSnapshot {
 }
 
 type DocQuoteMode = "hidden" | "bar" | "ask" | "chat" | "chip";
+
+type Translate = (key: DocsMessageKey, vars?: Record<string, string | number>) => string;
 
 const DOC_QUOTE_ICON = {
   quote:
@@ -1012,26 +1021,27 @@ button:disabled { opacity: 0.4; cursor: default; }
 .panel[data-resizing="true"], .panel[data-resizing="true"] * { cursor: nwse-resize !important; }
 `;
 
-const DOC_QUOTE_MARKUP = `
+function docQuoteMarkup(t: Translate): string {
+  return `
 <style>${DOC_QUOTE_STYLE}</style>
 <div class="panel" data-mode="bar">
-  <div class="bar" role="toolbar" aria-label="文档选区">
-    <button data-action="ask">${docQuoteIcon(DOC_QUOTE_ICON.quote)}引用提问</button>
-    <button data-action="copy" class="icon-only" title="复制引用" aria-label="复制引用">${docQuoteIcon(DOC_QUOTE_ICON.copy)}</button>
+  <div class="bar" role="toolbar" aria-label="${t("quote.selection")}">
+    <button data-action="ask">${docQuoteIcon(DOC_QUOTE_ICON.quote)}${t("quote.ask")}</button>
+    <button data-action="copy" class="icon-only" title="${t("quote.copy")}" aria-label="${t("quote.copy")}">${docQuoteIcon(DOC_QUOTE_ICON.copy)}</button>
     <span class="divider"></span>
-    <button data-action="close" class="icon-only" title="关闭" aria-label="关闭">✕</button>
+    <button data-action="close" class="icon-only" title="${t("quote.close")}" aria-label="${t("quote.close")}">✕</button>
   </div>
   <div class="card">
     <div class="head">
-      <span class="kicker">文档引用</span>
+      <span class="kicker">${t("quote.kicker")}</span>
       <span class="path"></span>
-      <button data-action="close" class="icon-only" title="关闭" aria-label="关闭">✕</button>
+      <button data-action="close" class="icon-only" title="${t("quote.close")}" aria-label="${t("quote.close")}">✕</button>
     </div>
     <div class="quote"></div>
     <div class="model-row">
-      <span class="model-label">模型</span>
+      <span class="model-label">${t("quote.model")}</span>
       <button data-action="model-picker" class="model-trigger" type="button">
-        <span class="model-trigger-label">跟随最近 agent 的模型</span>
+        <span class="model-trigger-label">${t("quote.followModel")}</span>
         <span class="model-caret">▾</span>
       </button>
     </div>
@@ -1047,40 +1057,41 @@ const DOC_QUOTE_MARKUP = `
     <div class="footer">
       <span class="error" role="alert"></span>
       <span class="hint"></span>
-      <button data-action="back">返回</button>
-      <button data-action="start" class="primary">开始对话</button>
+      <button data-action="back">${t("quote.back")}</button>
+      <button data-action="start" class="primary">${t("quote.start")}</button>
     </div>
   </div>
   <div class="chat">
     <div class="head">
       <span class="dot"></span>
-      <span class="title chat-title">文档对话</span>
+      <span class="title chat-title">${t("quote.title")}</span>
       <span class="chat-status"></span>
-      <button data-action="open-tab" class="link" title="在标签页打开" aria-label="在标签页打开" hidden>打开</button>
-      <button data-action="minimize" class="icon-only" title="收起窗口" aria-label="收起窗口">—</button>
-      <button data-action="discard" class="icon-only" title="结束引用对话" aria-label="结束引用对话">✕</button>
+      <button data-action="open-tab" class="link" title="${t("quote.openTab")}" aria-label="${t("quote.openTab")}" hidden>${t("quote.open")}</button>
+      <button data-action="minimize" class="icon-only" title="${t("quote.minimize")}" aria-label="${t("quote.minimize")}">—</button>
+      <button data-action="discard" class="icon-only" title="${t("quote.discard")}" aria-label="${t("quote.discard")}">✕</button>
     </div>
     <div class="messages" role="log"></div>
     <div class="chat-error" role="alert"></div>
     <div class="permission" hidden>
-      <span class="permission-text">Agent 等待你的确认。</span>
-      <button data-action="permission" class="link">去处理</button>
+      <span class="permission-text">${t("quote.permission")}</span>
+      <button data-action="permission" class="link">${t("quote.review")}</button>
     </div>
     <div class="composer">
       <slot name="chat-input"></slot>
-      <button data-action="send" class="primary" disabled>发送</button>
+      <button data-action="send" class="primary" disabled>${t("quote.send")}</button>
     </div>
-    <div class="resize-handle" data-resize-handle title="拖动调整大小" aria-hidden="true"></div>
+    <div class="resize-handle" data-resize-handle title="${t("quote.resize")}" aria-hidden="true"></div>
   </div>
   <div class="restore">
-    <button data-action="restore" class="restore-main" title="恢复文档对话">
+    <button data-action="restore" class="restore-main" title="${t("quote.restore")}">
       <span class="restore-dot"></span>
-      <span class="restore-title">文档对话</span>
+      <span class="restore-title">${t("quote.title")}</span>
     </button>
-    <button data-action="discard" class="icon-only" title="结束引用对话" aria-label="结束引用对话">✕</button>
+    <button data-action="discard" class="icon-only" title="${t("quote.discard")}" aria-label="${t("quote.discard")}">✕</button>
   </div>
 </div>
 `;
+}
 
 interface DocBlockText {
   kind: "text" | "quote" | "code";
@@ -1195,8 +1206,9 @@ function splitDocBlocks(text: string): DocBlock[] {
   return blocks;
 }
 
-function docQuoteMessage(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
+function docQuoteMessage(cause: unknown, language: DocsLanguage): string {
+  const message = cause instanceof Error ? cause.message : String(cause);
+  return translateError(language, message);
 }
 
 type Rgba = [number, number, number, number];
@@ -1241,6 +1253,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
   }
   const dom = document as unknown as QuoteDocument;
   const win = window as unknown as QuoteWindow;
+  const t: Translate = (key, vars) => translate(options.language, key, vars);
   const container = options.container as QuoteElement | null;
   const surface = options.surface as QuoteElement | null;
   if (!dom.body || !container || !surface) return () => {};
@@ -1259,7 +1272,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     host.style.setProperty(property, value, "important");
   }
   const shadow = host.attachShadow({ mode: "open" });
-  shadow.innerHTML = DOC_QUOTE_MARKUP;
+  shadow.innerHTML = docQuoteMarkup(t);
 
   const find = <Element extends QuoteElement>(selector: string): Element => {
     const element = shadow.querySelector(selector);
@@ -1292,18 +1305,18 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
   const askField = dom.createElement("textarea");
   askField.setAttribute("slot", "ask-input");
   askField.setAttribute("spellcheck", "false");
-  askField.setAttribute("aria-label", "引用提问");
+  askField.setAttribute("aria-label", t("quote.ask"));
   const chatField = dom.createElement("textarea");
   chatField.setAttribute("slot", "chat-input");
   chatField.setAttribute("spellcheck", "false");
-  chatField.setAttribute("aria-label", "继续追问");
+  chatField.setAttribute("aria-label", t("quote.chatAria"));
   const modelSearch = dom.createElement("input") as QuoteInput;
   modelSearch.setAttribute("slot", "model-search");
   modelSearch.setAttribute("type", "text");
   modelSearch.setAttribute("autocomplete", "off");
   modelSearch.setAttribute("spellcheck", "false");
-  modelSearch.setAttribute("aria-label", "搜索模型");
-  modelSearch.placeholder = "搜索 provider 或模型…";
+  modelSearch.setAttribute("aria-label", t("quote.searchModels"));
+  modelSearch.placeholder = t("quote.searchModelsPlaceholder");
 
   const styleField = (field: QuoteTextArea, rows: number) => {
     field.rows = rows;
@@ -1362,8 +1375,8 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
   ] as const) {
     modelSearch.style.setProperty(property, value, "important");
   }
-  askField.placeholder = "就这段内容提问，留空则请 agent 解释…";
-  chatField.placeholder = "继续追问…";
+  askField.placeholder = t("quote.askPlaceholder");
+  chatField.placeholder = t("quote.chatPlaceholder");
   host.appendChild(askField);
   host.appendChild(chatField);
   host.appendChild(modelSearch);
@@ -1422,7 +1435,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
       : null;
     modelTriggerLabel.textContent = choice
       ? `${choice.providerLabel} · ${choice.label}`
-      : "跟随最近 agent 的模型";
+      : t("quote.followModel");
   };
 
   const filteredModelChoices = () => {
@@ -1463,7 +1476,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     if (!selectedModel) defaultOption.setAttribute("data-selected", "true");
     const defaultLabel = dom.createElement("span");
     defaultLabel.setAttribute("class", "model-option-label");
-    defaultLabel.textContent = "跟随最近 agent 的模型";
+    defaultLabel.textContent = t("quote.followModel");
     defaultOption.appendChild(defaultLabel);
     modelList.appendChild(defaultOption);
 
@@ -1471,8 +1484,8 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
       const empty = dom.createElement("div");
       empty.setAttribute("class", "model-empty");
       empty.textContent = modelError
-        ? `模型列表不可用：${modelError}`
-        : "正在加载模型…";
+        ? t("quote.modelsUnavailable", { error: modelError })
+        : t("quote.loadingModels");
       modelList.appendChild(empty);
       return;
     }
@@ -1482,7 +1495,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     if (filtered.length === 0) {
       const empty = dom.createElement("div");
       empty.setAttribute("class", "model-empty");
-      empty.textContent = query ? "没有匹配的模型" : "没有可用模型";
+      empty.textContent = query ? t("quote.noMatchingModels") : t("quote.noModels");
       modelList.appendChild(empty);
       return;
     }
@@ -1583,7 +1596,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
           }
         }
         modelChoices = choices;
-        modelError = choices.length === 0 ? "没有可用模型" : "";
+        modelError = choices.length === 0 ? t("quote.noModels") : "";
         if (selectedModel && !choices.some((choice) => modelValue(choice) === selectedModel)) {
           selectedModel = "";
           selectedThinking = "";
@@ -1594,7 +1607,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
       })
       .catch((cause: unknown) => {
         modelChoices = null;
-        modelError = docQuoteMessage(cause);
+        modelError = docQuoteMessage(cause, options.language);
         selectedModel = "";
         selectedThinking = "";
         updateModelTrigger();
@@ -2013,9 +2026,9 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     quotePreview.textContent = snapshot.source.text;
     pathLabel.textContent = fileName(snapshot.path);
     askField.value = "";
-    askField.placeholder = "就这段内容提问，留空则请 agent 解释…";
+    askField.placeholder = t("quote.askPlaceholder");
     setAskError("");
-    hint.textContent = "留空 = 请 agent 解释 · Enter 开始 · Esc 关闭";
+    hint.textContent = t("quote.hint");
     closeModelPicker();
     updateModelTrigger();
     void loadModels();
@@ -2134,7 +2147,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     if (turns.length === 0) {
       const empty = dom.createElement("div");
       empty.setAttribute("class", "muted");
-      empty.textContent = "正在准备回答…";
+      empty.textContent = t("quote.preparingAnswer");
       messages.appendChild(empty);
     } else {
       for (const turn of turns) {
@@ -2166,7 +2179,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     setMode("chat");
     chatTitle.textContent = current.title;
     setChatError("");
-    setStatus("正在准备…", true);
+    setStatus(t("quote.preparing"), true);
     permission.hidden = true;
     button("open-tab").hidden = !options.openAgent;
     button("permission").hidden = !options.openAgent;
@@ -2199,7 +2212,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
 
     const updateRunning = (value: boolean) => {
       streaming = value;
-      setStatus(value ? "正在思考…" : "", value);
+      setStatus(value ? t("quote.thinking") : "", value);
     };
 
     const scheduleLoad = () => {
@@ -2213,7 +2226,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
             renderTurns(turns, !streaming);
           },
           (cause: unknown) => {
-            if (!cancelled) setChatError(docQuoteMessage(cause));
+            if (!cancelled) setChatError(docQuoteMessage(cause, options.language));
           },
         );
       }, 250);
@@ -2224,7 +2237,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
         if (!cancelled) renderTurns(turns, !streaming);
       },
       (cause: unknown) => {
-        if (!cancelled) setChatError(docQuoteMessage(cause));
+        if (!cancelled) setChatError(docQuoteMessage(cause, options.language));
       },
     );
 
@@ -2268,7 +2281,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
         subscription();
       };
     } catch (cause) {
-      setChatError(docQuoteMessage(cause));
+      setChatError(docQuoteMessage(cause, options.language));
     }
   };
 
@@ -2281,7 +2294,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     const question = askField.value;
     setBusy(true);
     setAskError("");
-    hint.textContent = "正在创建对话…";
+    hint.textContent = t("quote.creating");
     try {
       const result = await startDocSideChat(options.getPaseo(), {
         workspaceId: options.workspaceId,
@@ -2289,18 +2302,19 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
         quote,
         question,
         selection: selectedModelChoice(),
+        language: options.language,
       });
       setBusy(false);
       chat = {
         agentId: result.agentId,
-        title: `文档对话 · ${fileName(current.path)}`,
+        title: t("quote.chatTitleWithFile", { name: fileName(current.path) }),
       };
       options.onChatChange?.(chat);
       openChat();
     } catch (cause) {
       setBusy(false);
-      hint.textContent = "留空 = 请 agent 解释 · Enter 开始 · Esc 关闭";
-      setAskError(docQuoteMessage(cause));
+      hint.textContent = t("quote.hint");
+      setAskError(docQuoteMessage(cause, options.language));
     }
   };
 
@@ -2313,10 +2327,10 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     try {
       await sendDocChatMessage(options.getPaseo(), current.agentId, text);
       chatField.value = "";
-      setStatus("正在思考…", true);
+      setStatus(t("quote.thinking"), true);
       updateSend();
     } catch (cause) {
-      setChatError(docQuoteMessage(cause));
+      setChatError(docQuoteMessage(cause, options.language));
     } finally {
       setBusy(false);
     }

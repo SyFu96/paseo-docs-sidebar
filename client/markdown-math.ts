@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { Platform } from "react-native";
 import { renderMathRpc } from "../shared/docs";
+import { useDocsI18n } from "./i18n-react";
 import { textKey } from "./text-key";
 
 export interface RenderedMath {
@@ -23,6 +24,7 @@ export function useRenderedMath(input: {
   text: string;
   enabled: boolean;
 }): RenderedMath {
+  const { t } = useDocsI18n();
   const renderMath = useRpc(renderMathRpc);
   const hasMath = /\$|\\\(|\\\[/.test(input.text);
   const enabled = input.enabled && Platform.OS === "web" && hasMath;
@@ -49,6 +51,6 @@ export function useRenderedMath(input: {
     text: input.text,
     formulas: [],
     pending: query.isPending,
-    warnings: query.isError ? ["公式渲染失败，已显示原文"] : [],
+    warnings: query.isError ? [t("preview.mathFailed")] : [],
   };
 }

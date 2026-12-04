@@ -21,6 +21,8 @@ import {
   resolveDocLink,
 } from "../shared/docs";
 import { useDocxFind, type DocFindResult } from "./docx-find";
+import { translateError } from "./i18n";
+import { useDocsI18n } from "./i18n-react";
 import { useDocumentUrl, useHtmlPreviewUrl, useHtmlUrl } from "./hooks";
 import { useMarkdownImages } from "./markdown-images";
 import { useRenderedMath } from "./markdown-math";
@@ -58,6 +60,7 @@ export function DocPreview({
   onFindResult,
   onOpenDoc,
 }: DocPreviewProps) {
+  const { t, language } = useDocsI18n();
   const kind = docKind(path);
   const readText = useRpc(readTextRpc);
   const readBytes = useRpc(readBytesRpc);
@@ -217,21 +220,23 @@ export function DocPreview({
   const pane = (body: ReactNode) => <View style={{ flex: 1, minHeight: 0 }}>{body}</View>;
 
   if (kind === "binary") {
-    return pane(<Notice theme={theme} text="该文件类型不支持预览" />);
+    return pane(<Notice theme={theme} text={t("preview.unsupported")} />);
   }
 
   if (wantsText) {
     if (textQuery.isPending) {
       return pane(<Centered><Loading /></Centered>);
     }
-    if (textQuery.isError) return pane(<Notice theme={theme} text={`读取文件失败：${path}`} />);
+    if (textQuery.isError) {
+      return pane(<Notice theme={theme} text={t("preview.readFailed", { path })} />);
+    }
     const { text, truncated } = textQuery.data;
     if (kind === "markdown" && !sourceMode) {
       if (renderedMath.pending || safeMarkdown.pending) {
         return pane(<Centered><Loading /></Centered>);
       }
       if (safeMarkdown.error) {
-        return pane(<Notice theme={theme} text="内容安全检查失败，已停止渲染" />);
+        return pane(<Notice theme={theme} text={t("preview.securityFailed")} />);
       }
       return pane(
         <ScrollView
@@ -239,12 +244,15 @@ export function DocPreview({
           style={{ flex: 1, backgroundColor: theme.colors.surface2 }}
           contentContainerStyle={{ padding: compact ? 10 : 24 }}
         >
-          {truncated ? <Notice theme={theme} text="文件过大，仅显示前 2 MB" /> : null}
+          {truncated ? <Notice theme={theme} text={t("preview.truncated")} /> : null}
           {!renderedMath.pending && renderedMath.warnings.length > 0 ? (
             <Notice theme={theme} text={renderedMath.warnings.join("；")} />
           ) : null}
           {!markdownImages.pending && markdownImages.failed > 0 ? (
-            <Notice theme={theme} text={`${markdownImages.failed} 张图片未能加载`} />
+            <Notice
+              theme={theme}
+              text={t("preview.imagesFailed", { count: markdownImages.failed })}
+            />
           ) : null}
           <View
             ref={setLinkContainer}
@@ -282,18 +290,26 @@ export function DocPreview({
     }
     if (docxQuery.isError) {
       return pane(
-        <Notice theme={theme} text={docxQuery.error?.message || "Word 文档读取失败"} />,
+        <Notice
+          theme={theme}
+          text={
+            translateError(language, docxQuery.error?.message ?? "") || t("preview.wordFailed")
+          }
+        />,
       );
     }
     const data = docxQuery.data;
-    if (!data) return pane(<Notice theme={theme} text="Word 文档读取失败" />);
+    if (!data) return pane(<Notice theme={theme} text={t("preview.wordFailed")} />);
     if (!docxDisplayUrl) {
-      return pane(<Notice theme={theme} text="当前客户端不支持 Word 预览，请在桌面端打开" />);
+      return pane(<Notice theme={theme} text={t("preview.wordDesktopOnly")} />);
     }
     return pane(
       <View style={{ flex: 1, backgroundColor: "#ffffff" }}>
         {data.warnings.length > 0 ? (
-          <Notice theme={theme} text={data.warnings.join("；")} />
+          <Notice
+            theme={theme}
+            text={data.warnings.map((warning) => translateError(language, warning)).join("；")}
+          />
         ) : null}
         <View style={{ flex: 1, minHeight: 0 }}>
           <DocumentFrame url={docxDisplayUrl} />
@@ -305,12 +321,14 @@ export function DocPreview({
   if (bytesQuery.isPending) {
     return pane(<Centered><Loading /></Centered>);
   }
-  if (bytesQuery.isError) return pane(<Notice theme={theme} text={`读取文件失败：${path}`} />);
+  if (bytesQuery.isError) {
+    return pane(<Notice theme={theme} text={t("preview.readFailed", { path })} />);
+  }
 
   if (kind === "html" || kind === "pdf") {
     const previewUrl = kind === "html" ? htmlPreviewUrl : documentUrl;
     if (!previewUrl) {
-      return pane(<Notice theme={theme} text="当前客户端不支持该预览，请在桌面端打开" />);
+      return pane(<Notice theme={theme} text={t("preview.desktopOnly")} />);
     }
     if (kind === "html" && htmlHasScripts) {
       return pane(
@@ -337,7 +355,7 @@ export function DocPreview({
   }
 
   if (!documentUrl) {
-    return pane(<Notice theme={theme} text="当前客户端不支持图片预览" />);
+    return pane(<Notice theme={theme} text={t("preview.imageDesktopOnly")} />);
   }
   return pane(
     <View style={{ flex: 1, padding: 16, backgroundColor: theme.colors.surface2 }}>
@@ -379,10 +397,9 @@ function ScriptToggleBar({
   theme: PluginTheme;
   onToggle(): void;
 }) {
-  const label = runScripts ? "停止脚本" : "运行脚本";
-  const text = runScripts
-    ? "此 HTML 含脚本；脚本已启用，网络访问仍被阻止。"
-    : "此 HTML 含脚本；脚本已停止，点击预览或此条重新启用。";
+  const { t } = useDocsI18n();
+  const label = runScripts ? t("preview.stopScripts") : t("preview.runScripts");
+  const text = runScripts ? t("preview.scriptsEnabled") : t("preview.scriptsStopped");
 
   if (Platform.OS === "web") {
     // A native button avoids React Native Web's Pressable gesture layer swallowing clicks that sit
@@ -466,6 +483,7 @@ function ScriptToggleBar({
 }
 
 function ScriptEnableOverlay({ onEnable }: { onEnable(): void }) {
+  const { t } = useDocsI18n();
   if (Platform.OS !== "web") return null;
   // The static preview is sandboxed without scripts, so its controls cannot react. This Web-only
   // click layer doubles as the opt-in: a click on the preview enables inline scripts.
@@ -500,7 +518,7 @@ function ScriptEnableOverlay({ onEnable }: { onEnable(): void }) {
           pointerEvents: "none",
         },
       },
-      "点击启用图表交互",
+      t("preview.enableChart"),
     ),
   );
 }
@@ -518,12 +536,13 @@ function SourceView({
   truncated: boolean;
   containerRef: (node: unknown) => void;
 }) {
+  const { t } = useDocsI18n();
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: theme.colors.surface0 }}
       contentContainerStyle={{ padding: compact ? 12 : 20 }}
     >
-      {truncated ? <Notice theme={theme} text="文件过大，仅显示前 2 MB" /> : null}
+      {truncated ? <Notice theme={theme} text={t("preview.truncated")} /> : null}
       <View ref={containerRef}>
         <Text
           selectable

@@ -4,6 +4,7 @@ import { Platform, Pressable, ScrollView, Text, TextInput, View } from "react-na
 import type { PluginTheme } from "@getpaseo/plugin";
 import { fileName } from "../shared/docs";
 import { docIcon } from "./doc-icon";
+import { useDocsI18n } from "./i18n-react";
 import { interceptEscapeKey } from "./web";
 
 interface DocDrawerProps {
@@ -30,6 +31,7 @@ export function DocDrawer({
   onCloseOthers,
   onCloseAll,
 }: DocDrawerProps) {
+  const { t } = useDocsI18n();
   const [query, setQuery] = useState("");
   const search = useRef<ComponentRef<typeof TextInput>>(null);
   const closeRef = useRef(onClose);
@@ -58,7 +60,7 @@ export function DocDrawer({
     >
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="关闭文档列表"
+        accessibilityLabel={t("drawer.closeList")}
         onPress={onClose}
         style={{
           position: "absolute",
@@ -96,14 +98,14 @@ export function DocDrawer({
         >
           <Icon name="List" size={14} color={theme.colors.foregroundMuted} />
           <Text style={{ flex: 1, color: theme.colors.foreground, fontSize: 13 }}>
-            打开的文档
+            {t("drawer.title")}
           </Text>
           <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11 }}>
             {tabs.length}
           </Text>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="关闭文档列表"
+            accessibilityLabel={t("drawer.closeList")}
             onPress={onClose}
             style={({ pressed }) => ({
               width: 24,
@@ -123,9 +125,9 @@ export function DocDrawer({
             ref={search}
             value={query}
             onChangeText={setQuery}
-            placeholder="筛选文档"
+            placeholder={t("drawer.filter")}
             placeholderTextColor={theme.colors.foregroundMuted}
-            accessibilityLabel="筛选文档"
+            accessibilityLabel={t("drawer.filter")}
             autoCapitalize="none"
             autoCorrect={false}
             onKeyPress={(event) => {
@@ -148,11 +150,11 @@ export function DocDrawer({
           {visible.length === 0 ? (
             <View style={{ paddingHorizontal: 14, paddingVertical: 18, gap: 4 }}>
               <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>
-                {tabs.length === 0 ? "没有打开的文档" : "没有匹配的文档"}
+                {t(tabs.length === 0 ? "drawer.noOpen" : "drawer.noMatch")}
               </Text>
               {tabs.length === 0 ? (
                 <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11 }}>
-                  从左侧文件树选择文件
+                  {t("drawer.choose")}
                 </Text>
               ) : null}
             </View>
@@ -165,7 +167,7 @@ export function DocDrawer({
                 <Pressable
                   key={path}
                   accessibilityRole="button"
-                  accessibilityLabel={`打开 ${fileName(path)}`}
+                  accessibilityLabel={t("drawer.openDoc", { name: fileName(path) })}
                   onPress={() => onSelect(path)}
                   style={({ pressed }) => ({
                     minHeight: 42,
@@ -225,7 +227,7 @@ export function DocDrawer({
                   </View>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={`关闭 ${fileName(path)}`}
+                    accessibilityLabel={t("drawer.closeDoc", { name: fileName(path) })}
                     onPress={(event) => {
                       event.stopPropagation();
                       onCloseDoc(path);
@@ -258,13 +260,13 @@ export function DocDrawer({
         >
           <DrawerAction
             theme={theme}
-            label="关闭其他"
+            label={t("drawer.closeOthers")}
             disabled={tabs.length <= 1}
             onPress={onCloseOthers}
           />
           <DrawerAction
             theme={theme}
-            label="关闭全部"
+            label={t("drawer.closeAll")}
             disabled={tabs.length === 0}
             onPress={onCloseAll}
           />

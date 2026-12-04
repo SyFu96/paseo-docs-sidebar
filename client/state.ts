@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { docsLanguageSchema } from "./i18n";
 
 /** A quote chat saved with the explorer tab, scoped by workspace. */
 const quoteChatSchema = z.object({
@@ -28,6 +29,7 @@ export const docsPanelStateSchema = z.object({
   showTree: z.boolean(),
   treeWidth: z.number().int().min(160).max(560).catch(236),
   source: z.boolean(),
+  language: docsLanguageSchema.catch("zh"),
   /** Legacy single quote chat; migrated to `quoteChats` by the panel. */
   quoteChat: quoteChatSchema.nullable().catch(null),
   quoteChats: z.record(z.string(), quoteChatSchema).catch({}),
@@ -42,6 +44,7 @@ export const DEFAULT_DOCS_PANEL_STATE: DocsPanelState = {
   showTree: true,
   treeWidth: 236,
   source: false,
+  language: "zh",
   quoteChat: null,
   quoteChats: {},
 };

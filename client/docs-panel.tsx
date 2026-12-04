@@ -17,6 +17,8 @@ import {
 } from "./doc-reveal";
 import { FileTree } from "./file-tree";
 import { DocPreview } from "./preview";
+import { translate, type DocsMessageKey } from "./i18n";
+import { DocsI18nProvider, useDocsI18n } from "./i18n-react";
 import { DEFAULT_DOCS_PANEL_STATE, docsPanelStateSchema, withQuoteChat, type DocsPanelState } from "./state";
 import { installDocQuote } from "./web";
 
@@ -65,6 +67,13 @@ export function DocsPanel({ theme, layout, workspaceId, host, tab, navigation }:
   }));
   const queryClient = useQueryClient();
   const root = workspace?.directory ?? null;
+  const language = state.language;
+  const t = useMemo(
+    () =>
+      (key: DocsMessageKey, vars?: Record<string, string | number>) =>
+        translate(language, key, vars),
+    [language],
+  );
   const active = state.active;
   const sourceAvailable = active
     ? docKind(active) === "markdown" || docKind(active) === "html"
@@ -144,6 +153,7 @@ export function DocsPanel({ theme, layout, workspaceId, host, tab, navigation }:
       surface: quoteSurface,
       workspaceId,
       workspaceRoot: root ?? undefined,
+      language,
       getPaseo: () => paseoRef.current,
       renderMath: (text) => renderMathRef.current({ text }),
       documentPath: () => stateRef.current.active,
@@ -159,7 +169,7 @@ export function DocsPanel({ theme, layout, workspaceId, host, tab, navigation }:
         ? (agentId) => navigationRef.current?.openAgent({ agentId })
         : undefined,
     });
-  }, [panelNode, quoteSurface, workspaceId, root, Boolean(navigation), quoteInitVersion]);
+  }, [panelNode, quoteSurface, workspaceId, root, language, Boolean(navigation), quoteInitVersion]);
 
   // v1.6.6 and earlier stored one quote chat without its workspace. Resolve the child agent's
   // workspace once and move it into the per-workspace map, so switching workspaces cannot show
@@ -319,12 +329,15 @@ export function DocsPanel({ theme, layout, workspaceId, host, tab, navigation }:
   if (!workspace || !root) {
     return (
       <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: theme.colors.surface0 }}>
-        <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>工作区不可用</Text>
+        <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>
+          {t("panel.workspaceUnavailable")}
+        </Text>
       </View>
     );
   }
 
   return (
+    <DocsI18nProvider language={language}>
     <View
       ref={setPanelNode}
       nativeID="docs-sidebar-panel"
@@ -355,7 +368,7 @@ export function DocsPanel({ theme, layout, workspaceId, host, tab, navigation }:
           <IconButton
             theme={theme}
             icon="PanelLeftOpen"
-            label="显示文件树"
+            label={t("panel.showTree")}
             onPress={() => {
               setTreeMounted(true);
               update({ showTree: true });
@@ -390,11 +403,31 @@ export function DocsPanel({ theme, layout, workspaceId, host, tab, navigation }:
           <IconButton
             theme={theme}
             icon={state.source ? "Eye" : "Code2"}
-            label={state.source ? "显示渲染预览" : "显示源码"}
+            label={t(state.source ? "panel.showRendered" : "panel.showSource")}
             onPress={() => update({ source: !state.source })}
           />
         ) : null}
-        <IconButton theme={theme} icon="RefreshCw" label="刷新" onPress={refresh} />
+        <IconButton theme={theme} icon="RefreshCw" label={t("panel.refresh")} onPress={refresh} />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t(
+            language === "zh" ? "language.switchToEnglish" : "language.switchToChinese",
+          )}
+          onPress={() => update({ language: language === "zh" ? "en" : "zh" })}
+          style={({ pressed }) => ({
+            height: 26,
+            minWidth: 30,
+            paddingHorizontal: 6,
+            alignItems: "center",
+            justifyContent: "center",
+            borderRadius: 6,
+            backgroundColor: pressed ? theme.colors.surface2 : "transparent",
+          })}
+        >
+          <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11, fontWeight: "600" }}>
+            {language === "zh" ? "EN" : "中"}
+          </Text>
+        </Pressable>
       </View>
       <View
         onLayout={(event) => {
@@ -434,7 +467,7 @@ export function DocsPanel({ theme, layout, workspaceId, host, tab, navigation }:
               <IconButton
                 theme={theme}
                 icon="PanelLeftClose"
-                label="收起文件树"
+                label={t("panel.hideTree")}
                 onPress={() => update({ showTree: false })}
               />
             </View>
@@ -453,7 +486,7 @@ export function DocsPanel({ theme, layout, workspaceId, host, tab, navigation }:
           <View
             {...panResponder.panHandlers}
             accessibilityRole="adjustable"
-            accessibilityLabel="调整文件树宽度"
+            accessibilityLabel={t("panel.resizeTree")}
             style={{
               width: 8,
               marginHorizontal: -4,
@@ -502,7 +535,7 @@ export function DocsPanel({ theme, layout, workspaceId, host, tab, navigation }:
           >
             <Icon name="BookOpen" size={28} color={theme.colors.foregroundMuted} />
             <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>
-              从左侧选择文件
+              {t("panel.chooseFile")}
             </Text>
           </View>
         )}
@@ -521,6 +554,7 @@ export function DocsPanel({ theme, layout, workspaceId, host, tab, navigation }:
         />
       ) : null}
     </View>
+    </DocsI18nProvider>
   );
 }
 
@@ -541,6 +575,7 @@ function DocTabs({
   onOpenDrawer(): void;
   drawerOpen: boolean;
 }) {
+  const { t } = useDocsI18n();
   const scroll = useRef<ScrollView>(null);
   const positions = useRef(new Map<string, { x: number; width: number }>());
 
@@ -615,7 +650,7 @@ function DocTabs({
               </Pressable>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`关闭 ${fileName(path)}`}
+                accessibilityLabel={t("panel.closeDoc", { name: fileName(path) })}
                 onPress={() => onClose(path)}
                 style={{ width: 24, height: 28, alignItems: "center", justifyContent: "center" }}
               >
@@ -628,7 +663,7 @@ function DocTabs({
       {tabs.length > 0 ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`全部打开的文档，${tabs.length} 个`}
+          accessibilityLabel={t("panel.allDocs", { count: tabs.length })}
           onPress={onOpenDrawer}
           style={({ pressed }) => ({
             height: 36,
@@ -647,7 +682,7 @@ function DocTabs({
         >
           <Icon name="List" size={13} color={theme.colors.foregroundMuted} />
           <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11 }}>
-            {`全部 ${tabs.length}`}
+            {t("panel.allTabs", { count: tabs.length })}
           </Text>
         </Pressable>
       ) : null}
@@ -728,10 +763,11 @@ function DocFindField({
   onPrevious(): void;
   onNext(): void;
 }) {
+  const { t } = useDocsI18n();
   const status = pending
     ? "…"
     : error
-      ? "查找失败"
+      ? t("panel.findFailed")
       : query.trim()
         ? `${count > 0 ? active + 1 : 0} / ${count}${limited ? "+" : ""}`
         : "";
@@ -765,9 +801,9 @@ function DocFindField({
         ref={input}
         value={query}
         onChangeText={onChangeQuery}
-        placeholder="在文档中查找"
+        placeholder={t("panel.findPlaceholder")}
         placeholderTextColor={theme.colors.foregroundMuted}
-        accessibilityLabel="在文档中查找"
+        accessibilityLabel={t("panel.findPlaceholder")}
         maxLength={200}
         autoCapitalize="none"
         autoCorrect={false}
@@ -804,7 +840,7 @@ function DocFindField({
       <FindStepButton
         theme={theme}
         icon="ChevronUp"
-        label="上一个匹配"
+        label={t("panel.previousMatch")}
         disabled={count === 0}
         onPress={() => {
           onPrevious();
@@ -814,7 +850,7 @@ function DocFindField({
       <FindStepButton
         theme={theme}
         icon="ChevronDown"
-        label="下一个匹配"
+        label={t("panel.nextMatch")}
         disabled={count === 0}
         onPress={() => {
           onNext();
@@ -825,7 +861,7 @@ function DocFindField({
         <FindStepButton
           theme={theme}
           icon="X"
-          label="清除查找"
+          label={t("panel.clearFind")}
           onPress={() => {
             onChangeQuery("");
             focusInput();
