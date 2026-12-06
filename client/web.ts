@@ -762,6 +762,8 @@ export interface DocQuoteInstallerOptions {
     formulas: readonly { placeholder: string; mathml: string; display: boolean }[];
     warnings: readonly string[];
   }>;
+  /** Reads a local image referenced by an answer; null means it cannot be shown. */
+  resolveImage?(source: string): Promise<{ bytes: Uint8Array; mimeType: string } | null>;
   documentPath(): string | null;
   /** Restores the last quote chat after a panel reload or app restart. */
   initialChat?: { agentId: string; title: string } | null;
@@ -951,6 +953,22 @@ button:disabled { opacity: 0.4; cursor: default; }
   padding: 1px 4px;
   border-radius: 4px;
   background: var(--dq-field);
+}
+.msg img.md-image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 6px 0;
+  border-radius: 6px;
+}
+.md-image-state {
+  display: inline-block;
+  margin: 4px 0;
+  padding: 3px 6px;
+  border: 1px dashed var(--dq-border);
+  border-radius: 6px;
+  color: var(--dq-faint);
+  font-size: 12px;
 }
 .md-table {
   width: 100%;
@@ -1392,6 +1410,15 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
   let mathGeneration = 0;
   let mathCleanups: Array<() => void> = [];
   const mathCache = new Map<string, DocMathResult>();
+  // Agent replies often point at a local image. Resolved blob URLs are cached per source and
+  // revoked when the chat closes; null marks a source that cannot be shown, so it is not retried.
+  const quoteImages = new Map<string, string | null>();
+  const clearQuoteImages = () => {
+    for (const url of quoteImages.values()) {
+      if (url) releaseDocumentUrl(url);
+    }
+    quoteImages.clear();
+  };
   let modelChoices: DocModelChoice[] | null = null;
   let modelLoading: Promise<void> | null = null;
   let modelError = "";
@@ -1928,6 +1955,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     mathGeneration += 1;
     for (const cleanup of mathCleanups) cleanup();
     mathCleanups = [];
+    clearQuoteImages();
     stopTimeline?.();
     stopTimeline = null;
     chat = null;
@@ -2038,7 +2066,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     askField.focus({ preventScroll: true });
   };
 
-  const renderInline = (parent: QuoteElement, text: string) => {
+  const renderEmphasis = (parent: QuoteElement, text: string) => {
     const pattern = /(\*\*[^*\n]+\*\*|`[^`\n]+`)/g;
     let last = 0;
     for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
@@ -2052,6 +2080,53 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
       last = match.index + raw.length;
     }
     if (last < text.length) parent.appendChild(dom.createTextNode(text.slice(last)));
+  };
+
+  const appendImage = (parent: QuoteElement, source: string, alt: string) => {
+    const image = dom.createElement("img");
+    image.setAttribute("class", "md-image");
+    image.setAttribute("src", source);
+    image.setAttribute("alt", alt);
+    image.setAttribute("loading", "lazy");
+    parent.appendChild(image);
+  };
+
+  const renderImage = (parent: QuoteElement, alt: string, source: string) => {
+    if (/^data:image\/(?:png|jpe?g|gif|webp|bmp|avif);base64,/i.test(source)) {
+      appendImage(parent, source, alt);
+      return;
+    }
+    const resolved = quoteImages.get(source);
+    if (typeof resolved === "string") {
+      appendImage(parent, resolved, alt);
+      return;
+    }
+    const state = dom.createElement("span");
+    state.setAttribute("class", "md-image-state");
+    state.textContent = resolved === null ? t("quote.imageFailed") : t("quote.imageLoading");
+    if (alt) state.setAttribute("title", alt);
+    parent.appendChild(state);
+  };
+
+  const renderInline = (parent: QuoteElement, text: string) => {
+    const pattern = /!\[([^\]\n]*)\]\(\s*(?:<([^>\n]+)>|([^)\s]+))(?:\s+"[^"\n]*")?\s*\)/g;
+    let last = 0;
+    for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
+      if (match.index > last) renderEmphasis(parent, text.slice(last, match.index));
+      renderImage(parent, match[1] ?? "", (match[2] ?? match[3] ?? "").trim());
+      last = match.index + match[0].length;
+    }
+    if (last < text.length) renderEmphasis(parent, text.slice(last));
+  };
+
+  const imageSources = (text: string): string[] => {
+    const pattern = /!\[[^\]\n]*\]\(\s*(?:<([^>\n]+)>|([^)\s]+))(?:\s+"[^"\n]*")?\s*\)/g;
+    const sources: string[] = [];
+    for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
+      const source = (match[1] ?? match[2] ?? "").trim();
+      if (source) sources.push(source);
+    }
+    return sources;
   };
 
   const renderAssistantBox = (box: QuoteElement, text: string) => {
@@ -2134,6 +2209,64 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     }
   };
 
+  const applyImages = async (
+    items: ReadonlyArray<{ box: QuoteElement; text: string }>,
+    final: boolean,
+    generation: number,
+    stick: boolean,
+  ) => {
+    if (!final || !options.resolveImage || items.length === 0) return;
+    const sources = new Set<string>();
+    for (const item of items) {
+      for (const source of imageSources(item.text)) {
+        if (sources.size >= 12) break;
+        if (quoteImages.has(source) || /^data:image\//i.test(source)) continue;
+        sources.add(source);
+      }
+      if (sources.size >= 12) break;
+    }
+    if (sources.size === 0) return;
+
+    const resolved = await Promise.all(
+      [...sources].map(async (source) => {
+        try {
+          const result = await options.resolveImage!(source);
+          return {
+            source,
+            url: result ? createDocumentUrl(result.bytes, result.mimeType) : null,
+          };
+        } catch {
+          return { source, url: null };
+        }
+      }),
+    );
+    if (generation !== mathGeneration) return;
+
+    let changed = false;
+    for (const item of resolved) {
+      if (quoteImages.has(item.source)) continue;
+      quoteImages.set(item.source, item.url);
+      changed = true;
+    }
+    // Anything beyond the per-render cap, or filtered out above, becomes a failure placeholder
+    // instead of a permanently spinning "loading" label.
+    for (const item of items) {
+      for (const source of imageSources(item.text)) {
+        if (quoteImages.has(source) || /^data:image\//i.test(source)) continue;
+        quoteImages.set(source, null);
+        changed = true;
+      }
+    }
+    if (!changed) return;
+
+    for (const item of items) {
+      if (!item.box.isConnected) continue;
+      item.box.innerHTML = "";
+      renderAssistantBox(item.box, item.text);
+    }
+    if (stick) messages.scrollTop = messages.scrollHeight;
+  };
+
   const renderTurns = (turns: readonly DocChatTurn[], final: boolean) => {
     mathGeneration += 1;
     for (const cleanup of mathCleanups) cleanup();
@@ -2164,7 +2297,9 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
       }
     }
     if (stick) messages.scrollTop = messages.scrollHeight;
-    void applyMath(assistants, final, generation, stick);
+    void applyImages(assistants, final, generation, stick).then(() => {
+      if (generation === mathGeneration) void applyMath(assistants, final, generation, stick);
+    });
   };
 
   const openChat = () => {
