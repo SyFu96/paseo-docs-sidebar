@@ -643,6 +643,7 @@ function DocTabs({
       style={{
         height: 36,
         position: "relative",
+        zIndex: 10,
         flexDirection: "row",
         borderBottomWidth: 1,
         borderColor: theme.colors.border,
