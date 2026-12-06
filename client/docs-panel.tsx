@@ -1,6 +1,6 @@
 import type { PluginWorkspacePanelProps } from "@getpaseo/plugin/client";
 import { usePaseo, useRpc, useTabState, useWorkspace } from "@getpaseo/plugin/client";
-import { Icon } from "@getpaseo/plugin/client/ui";
+import { Icon, copyText, useToast } from "@getpaseo/plugin/client/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, memo, type ComponentRef } from "react";
 import { PanResponder, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
@@ -17,14 +17,20 @@ import {
 } from "./doc-reveal";
 import { FileTree } from "./file-tree";
 import { DocPreview } from "./preview";
+import type { WebContextEvent, WebContextNode } from "./dom-context";
+import { ContextMenuItem } from "./context-menu-item";
 import { translate, type DocsMessageKey } from "./i18n";
 import { DocsI18nProvider, useDocsI18n } from "./i18n-react";
+import { absolutePath } from "./path-utils";
 import { DEFAULT_DOCS_PANEL_STATE, docsPanelStateSchema, withQuoteChat, type DocsPanelState } from "./state";
-import { installDocQuote } from "./web";
+import { installDocQuote, interceptEscapeKey } from "./web";
 
 const MIN_TREE_WIDTH = 160;
 const MAX_TREE_WIDTH = 560;
 const MIN_PREVIEW_WIDTH = 180;
+const TAB_PATH_TESTID = "docs-tab-path:";
+const TAB_MENU_WIDTH = 190;
+const TAB_MENU_HEIGHT = 84;
 
 const MemoFileTree = memo(FileTree);
 
@@ -344,6 +350,7 @@ export function DocsPanel({ theme, layout, workspaceId, host, tab, navigation }:
       style={{ flex: 1, minWidth: 0, backgroundColor: theme.colors.surface0 }}
     >
       <DocTabs
+        root={root}
         tabs={state.tabs}
         active={active}
         theme={theme}
@@ -559,6 +566,7 @@ export function DocsPanel({ theme, layout, workspaceId, host, tab, navigation }:
 }
 
 function DocTabs({
+  root,
   tabs,
   active,
   theme,
@@ -567,6 +575,7 @@ function DocTabs({
   onOpenDrawer,
   drawerOpen,
 }: {
+  root: string;
   tabs: readonly string[];
   active: string | null;
   theme: PluginTheme;
@@ -576,6 +585,44 @@ function DocTabs({
   drawerOpen: boolean;
 }) {
   const { t } = useDocsI18n();
+  const toast = useToast();
+  const [menu, setMenu] = useState<{ path: string; x: number; y: number } | null>(null);
+  const stripRef = useRef<ComponentRef<typeof View>>(null);
+
+  useEffect(() => {
+    if (Platform.OS !== "web") return;
+    const node = stripRef.current as unknown as WebContextNode | null;
+    if (!node?.addEventListener) return;
+    const handleContextMenu = (event: WebContextEvent) => {
+      const target = event.target?.closest?.(`[data-testid^="${TAB_PATH_TESTID}"]`);
+      const testID = target?.getAttribute("data-testid");
+      const path = testID?.slice(TAB_PATH_TESTID.length);
+      if (!path) return;
+      event.preventDefault();
+      const rect = node.getBoundingClientRect();
+      setMenu({
+        path,
+        x: Math.max(6, Math.min(event.clientX - rect.left, rect.width - TAB_MENU_WIDTH - 6)),
+        y: rect.height,
+      });
+    };
+    node.addEventListener("contextmenu", handleContextMenu);
+    return () => node.removeEventListener("contextmenu", handleContextMenu);
+  }, []);
+
+  useEffect(() => {
+    if (!menu) return;
+    return interceptEscapeKey(() => setMenu(null));
+  }, [menu]);
+
+  const copyPath = (path: string, absolute: boolean) => {
+    setMenu(null);
+    const value = absolute ? absolutePath(root, path) : path;
+    void copyText(value)
+      .then(() => toast.show(t("tree.copied"), { variant: "success", durationMs: 1600 }))
+      .catch(() => toast.error(t("tree.copyFailed")));
+  };
+
   const scroll = useRef<ScrollView>(null);
   const positions = useRef(new Map<string, { x: number; width: number }>());
 
@@ -592,8 +639,10 @@ function DocTabs({
 
   return (
     <View
+      ref={stripRef}
       style={{
         height: 36,
+        position: "relative",
         flexDirection: "row",
         borderBottomWidth: 1,
         borderColor: theme.colors.border,
@@ -604,6 +653,7 @@ function DocTabs({
         ref={scroll}
         horizontal
         showsHorizontalScrollIndicator={false}
+        onScrollBeginDrag={() => setMenu(null)}
         style={{ flex: 1, minWidth: 0 }}
         contentContainerStyle={{ flexGrow: 1 }}
       >
@@ -612,6 +662,7 @@ function DocTabs({
           return (
             <View
               key={path}
+              testID={`${TAB_PATH_TESTID}${path}`}
               onLayout={(event) => {
                 const { x, width } = event.nativeEvent.layout;
                 positions.current.set(path, { x, width });
@@ -629,7 +680,15 @@ function DocTabs({
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={path}
-                onPress={() => onSelect(path)}
+                accessibilityHint={selected ? t("tabs.clickActiveToCopy") : undefined}
+                onPress={() => {
+                  if (selected) {
+                    copyPath(path, false);
+                    return;
+                  }
+                  setMenu(null);
+                  onSelect(path);
+                }}
                 style={{ height: 36, flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 10 }}
               >
                 <Icon
@@ -685,6 +744,53 @@ function DocTabs({
             {t("panel.allTabs", { count: tabs.length })}
           </Text>
         </Pressable>
+      ) : null}
+      {menu ? (
+        <>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t("tree.closeMenu")}
+            onPress={() => setMenu(null)}
+            style={{
+              position: "absolute",
+              top: 0,
+              right: 0,
+              bottom: -TAB_MENU_HEIGHT - 8,
+              left: 0,
+              zIndex: 70,
+            }}
+          />
+          <View
+            style={{
+              position: "absolute",
+              left: menu.x,
+              top: menu.y,
+              zIndex: 80,
+              minWidth: TAB_MENU_WIDTH,
+              paddingVertical: 4,
+              borderWidth: 1,
+              borderColor: theme.colors.border,
+              borderRadius: 8,
+              backgroundColor: theme.colors.surface0,
+              shadowColor: "#000000",
+              shadowOpacity: 0.18,
+              shadowRadius: 12,
+              shadowOffset: { width: 0, height: 4 },
+              elevation: 8,
+            }}
+          >
+            <ContextMenuItem
+              theme={theme}
+              label={t("tree.copyRelative")}
+              onPress={() => copyPath(menu.path, false)}
+            />
+            <ContextMenuItem
+              theme={theme}
+              label={t("tree.copyAbsolute")}
+              onPress={() => copyPath(menu.path, true)}
+            />
+          </View>
+        </>
       ) : null}
     </View>
   );

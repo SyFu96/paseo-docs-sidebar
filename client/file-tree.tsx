@@ -12,6 +12,9 @@ import {
 } from "../shared/docs";
 import { useDebouncedValue } from "./hooks";
 import { useDocsI18n } from "./i18n-react";
+import type { WebContextEvent, WebContextNode } from "./dom-context";
+import { ContextMenuItem } from "./context-menu-item";
+import { absolutePath } from "./path-utils";
 import { interceptEscapeKey } from "./web";
 
 const ROW_HEIGHT = 28;
@@ -19,23 +22,6 @@ const INDENT = 14;
 const TREE_PATH_TESTID = "docs-tree-path:";
 const CONTEXT_MENU_WIDTH = 190;
 const CONTEXT_MENU_HEIGHT = 84;
-
-interface TreeContextEvent {
-  preventDefault(): void;
-  clientX: number;
-  clientY: number;
-  target:
-    | {
-        closest(selector: string): { getAttribute(name: string): string | null } | null;
-      }
-    | null;
-}
-
-interface TreeContextNode {
-  addEventListener(type: "contextmenu", listener: (event: TreeContextEvent) => void): void;
-  removeEventListener(type: "contextmenu", listener: (event: TreeContextEvent) => void): void;
-  getBoundingClientRect(): { left: number; top: number; width: number; height: number };
-}
 
 interface FileTreeProps {
   root: string;
@@ -57,9 +43,9 @@ export function FileTree({ root, hostId, active, expanded, theme, onToggle, onOp
 
   useEffect(() => {
     if (Platform.OS !== "web") return;
-    const node = treeRef.current as unknown as TreeContextNode | null;
+    const node = treeRef.current as unknown as WebContextNode | null;
     if (!node?.addEventListener) return;
-    const handleContextMenu = (event: TreeContextEvent) => {
+    const handleContextMenu = (event: WebContextEvent) => {
       const target = event.target?.closest?.(`[data-testid^="${TREE_PATH_TESTID}"]`);
       const testID = target?.getAttribute("data-testid");
       const path = testID?.slice(TREE_PATH_TESTID.length);
@@ -395,37 +381,6 @@ function TreeRow({
       </Text>
     </Pressable>
   );
-}
-
-function ContextMenuItem({
-  theme,
-  label,
-  onPress,
-}: {
-  theme: PluginTheme;
-  label: string;
-  onPress(): void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        paddingHorizontal: 10,
-        paddingVertical: 8,
-        backgroundColor: pressed ? theme.colors.surface2 : "transparent",
-      })}
-    >
-      <Text style={{ color: theme.colors.foreground, fontSize: 12 }}>{label}</Text>
-    </Pressable>
-  );
-}
-
-function absolutePath(root: string, relative: string): string {
-  const separator = root.includes("\\") || /^[A-Za-z]:/.test(root) ? "\\" : "/";
-  const base = root.replace(/[\\/]+$/, "");
-  return `${base}${separator}${relative.split("/").join(separator)}`;
 }
 
 function MutedRow({ depth, theme, label }: { depth: number; theme: PluginTheme; label: string }) {

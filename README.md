@@ -20,6 +20,7 @@ A Paseo plugin that turns the right explorer into a document workspace beside yo
 - Open documents, expanded folders, and tree visibility persist per explorer tab.
 - The file tree divider can be dragged to resize it; the width persists per explorer tab.
 - Right-click a file in the tree to copy its relative or absolute path. The menu follows the selected UI language.
+- Right-click a document tab for the same path menu, or click the active tab again to copy its relative path directly.
 - A searchable document drawer lists every open document with full file names, closes individual documents or all of them, and keeps the active tab in view.
 - The explorer is workspace-scoped, so switching agent sessions keeps the document area.
 - Switch the whole sidebar between Chinese and English from the toolbar. The choice is stored with the explorer tab.

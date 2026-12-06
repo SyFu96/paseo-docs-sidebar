@@ -23,6 +23,7 @@ const zh = {
   "panel.previousMatch": "上一个匹配",
   "panel.nextMatch": "下一个匹配",
   "panel.clearFind": "清除查找",
+  "tabs.clickActiveToCopy": "再次点击复制相对路径",
 
   "drawer.closeList": "关闭文档列表",
   "drawer.title": "打开的文档",
@@ -127,6 +128,7 @@ const en: Record<DocsMessageKey, string> = {
   "panel.previousMatch": "Previous match",
   "panel.nextMatch": "Next match",
   "panel.clearFind": "Clear search",
+  "tabs.clickActiveToCopy": "Click again to copy the relative path",
 
   "drawer.closeList": "Close document list",
   "drawer.title": "Open documents",
