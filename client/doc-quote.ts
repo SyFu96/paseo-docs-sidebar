@@ -15,6 +15,8 @@ export interface DocQuoteSource {
 export interface DocChatTurn {
   role: "user" | "assistant";
   text: string;
+  /** The passage quoted for the opening question, shown above it. */
+  quote?: string;
 }
 
 const CONTEXT_LIMIT = 20_000;

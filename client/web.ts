@@ -766,9 +766,14 @@ export interface DocQuoteInstallerOptions {
   resolveImage?(source: string): Promise<{ bytes: Uint8Array; mimeType: string } | null>;
   documentPath(): string | null;
   /** Restores the last quote chat after a panel reload or app restart. */
-  initialChat?: { agentId: string; title: string; question?: string } | null;
+  initialChat?: { agentId: string; title: string; question?: string; quote?: string } | null;
   /** Keeps the last quote chat in the explorer tab state; null ends it. */
-  onChatChange?(chat: { agentId: string; title: string; question?: string } | null): void;
+  onChatChange?(chat: {
+    agentId: string;
+    title: string;
+    question?: string;
+    quote?: string;
+  } | null): void;
   /** Opens the child agent as a normal tab, when the host supports navigation. */
   openAgent?(agentId: string): void;
 }
@@ -945,6 +950,17 @@ button:disabled { opacity: 0.4; cursor: default; }
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.msg[data-role="user"] .msg-quote {
+  margin-bottom: 6px;
+  padding-left: 7px;
+  border-left: 2px solid var(--dq-border);
+  color: var(--dq-muted);
+  font-size: 12px;
+  line-height: 17px;
+  max-height: 168px;
+  overflow-y: auto;
+}
+.msg[data-role="user"] .msg-question { white-space: pre-wrap; }
 .msg[data-role="assistant"] { color: var(--dq-fg); }
 .msg strong { font-weight: 600; }
 .msg code {
@@ -1417,7 +1433,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
 
   let mode: DocQuoteMode = "hidden";
   let snapshot: DocSelectionSnapshot | null = null;
-  let chat: { agentId: string; title: string; question?: string } | null = null;
+  let chat: { agentId: string; title: string; question?: string; quote?: string } | null = null;
   let stopTimeline: (() => void) | null = null;
   let busy = false;
   let syncTimer = 0;
@@ -2294,7 +2310,14 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     const shown = head?.role === "user" && head.text.includes(initialQuestion ?? "");
     const history =
       initialQuestion && !shown
-        ? [{ role: "user" as const, text: initialQuestion }, ...turns]
+        ? [
+            {
+              role: "user" as const,
+              text: initialQuestion,
+              quote: chat?.quote?.trim() || undefined,
+            },
+            ...turns,
+          ]
         : turns;
     const stick =
       messages.scrollHeight - messages.scrollTop - messages.clientHeight < 48 ||
@@ -2312,7 +2335,16 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
         box.setAttribute("class", "msg");
         box.setAttribute("data-role", turn.role);
         if (turn.role === "user") {
-          box.textContent = turn.text;
+          if (turn.quote) {
+            const quoted = dom.createElement("div");
+            quoted.setAttribute("class", "msg-quote");
+            quoted.textContent = turn.quote;
+            box.appendChild(quoted);
+          }
+          const question = dom.createElement("div");
+          question.setAttribute("class", "msg-question");
+          question.textContent = turn.text;
+          box.appendChild(question);
         } else {
           renderAssistantBox(box, turn.text);
           assistants.push({ box, text: turn.text });
@@ -2458,6 +2490,11 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     closeModelPicker();
     const quote = formatDocQuote(current.source);
     if (!quote) return;
+    const displayQuote = current.source.text
+      .replace(/\u00a0/g, " ")
+      .replace(/\r\n?/g, "\n")
+      .trim()
+      .slice(0, 4_000);
     const question = askField.value;
     setBusy(true);
     setAskError("");
@@ -2476,6 +2513,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
         agentId: result.agentId,
         title: t("quote.chatTitleWithFile", { name: fileName(current.path) }),
         question: (question.trim() || t("docQuote.defaultQuestion")).slice(0, 4_000),
+        quote: displayQuote || undefined,
       };
       options.onChatChange?.(chat);
       openChat();

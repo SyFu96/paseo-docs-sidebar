@@ -7,6 +7,8 @@ const quoteChatSchema = z.object({
   title: z.string().min(1),
   /** The first question; the child agent's timeline does not include the initial prompt. */
   question: z.string().max(4_000).optional().catch(undefined),
+  /** The passage quoted for the first question, capped for display. */
+  quote: z.string().max(4_000).optional().catch(undefined),
 });
 
 export type QuoteChat = z.infer<typeof quoteChatSchema>;
