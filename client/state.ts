@@ -5,6 +5,8 @@ import { docsLanguageSchema } from "./i18n";
 const quoteChatSchema = z.object({
   agentId: z.string().min(1),
   title: z.string().min(1),
+  /** The first question; the child agent's timeline does not include the initial prompt. */
+  question: z.string().max(4_000).optional().catch(undefined),
 });
 
 export type QuoteChat = z.infer<typeof quoteChatSchema>;

@@ -766,9 +766,9 @@ export interface DocQuoteInstallerOptions {
   resolveImage?(source: string): Promise<{ bytes: Uint8Array; mimeType: string } | null>;
   documentPath(): string | null;
   /** Restores the last quote chat after a panel reload or app restart. */
-  initialChat?: { agentId: string; title: string } | null;
+  initialChat?: { agentId: string; title: string; question?: string } | null;
   /** Keeps the last quote chat in the explorer tab state; null ends it. */
-  onChatChange?(chat: { agentId: string; title: string } | null): void;
+  onChatChange?(chat: { agentId: string; title: string; question?: string } | null): void;
   /** Opens the child agent as a normal tab, when the host supports navigation. */
   openAgent?(agentId: string): void;
 }
@@ -1229,6 +1229,21 @@ function docQuoteMessage(cause: unknown, language: DocsLanguage): string {
   return translateError(language, message);
 }
 
+/** Recovers the first question from the child agent's generated title, for older saved chats. */
+function questionFromChatTitle(
+  title: string | null | undefined,
+  language: DocsLanguage,
+): string | null {
+  if (!title) return null;
+  const prefix = translate(language, "docQuote.titlePrefix");
+  if (!title.startsWith(prefix)) return null;
+  const rest = title.slice(prefix.length);
+  const separator = rest.indexOf(" · ");
+  if (separator < 0) return null;
+  const question = rest.slice(separator + 3).trim();
+  return question && question !== "…" ? question : null;
+}
+
 type Rgba = [number, number, number, number];
 
 function parseRgba(value?: string): Rgba | null {
@@ -1402,7 +1417,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
 
   let mode: DocQuoteMode = "hidden";
   let snapshot: DocSelectionSnapshot | null = null;
-  let chat: { agentId: string; title: string } | null = null;
+  let chat: { agentId: string; title: string; question?: string } | null = null;
   let stopTimeline: (() => void) | null = null;
   let busy = false;
   let syncTimer = 0;
@@ -2272,18 +2287,27 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     for (const cleanup of mathCleanups) cleanup();
     mathCleanups = [];
     const generation = mathGeneration;
+    const initialQuestion = chat?.question?.trim();
+    // A child agent created with `prompt` does not expose that first prompt as a user_message in
+    // the projected timeline. Put it back at the top unless the host already included it.
+    const head = turns[0];
+    const shown = head?.role === "user" && head.text.includes(initialQuestion ?? "");
+    const history =
+      initialQuestion && !shown
+        ? [{ role: "user" as const, text: initialQuestion }, ...turns]
+        : turns;
     const stick =
       messages.scrollHeight - messages.scrollTop - messages.clientHeight < 48 ||
-      turns.length <= 1;
+      history.length <= 1;
     messages.innerHTML = "";
     const assistants: Array<{ box: QuoteElement; text: string }> = [];
-    if (turns.length === 0) {
+    if (history.length === 0) {
       const empty = dom.createElement("div");
       empty.setAttribute("class", "muted");
       empty.textContent = t("quote.preparingAnswer");
       messages.appendChild(empty);
     } else {
-      for (const turn of turns) {
+      for (const turn of history) {
         const box = dom.createElement("div");
         box.setAttribute("class", "msg");
         box.setAttribute("data-role", turn.role);
@@ -2384,6 +2408,14 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
         const active = agent.status === "running" || agent.status === "initializing";
         updateRunning(active);
         permission.hidden = (agent.pendingPermissions?.length ?? 0) === 0;
+        if (!chat?.question) {
+          const recovered = questionFromChatTitle(agent.title, options.language);
+          if (recovered) {
+            chat = { ...chat!, question: recovered };
+            options.onChatChange?.(chat);
+            scheduleLoad();
+          }
+        }
         if (!active) scheduleLoad();
       })
       .catch(() => {});
@@ -2443,6 +2475,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
       chat = {
         agentId: result.agentId,
         title: t("quote.chatTitleWithFile", { name: fileName(current.path) }),
+        question: (question.trim() || t("docQuote.defaultQuestion")).slice(0, 4_000),
       };
       options.onChatChange?.(chat);
       openChat();
