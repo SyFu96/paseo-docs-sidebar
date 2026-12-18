@@ -1,7 +1,7 @@
 {
   "name": "docs-sidebar",
   "private": true,
-  "version": "1.6.23",
+  "version": "1.6.24",
   "description": "Read and discuss documents beside your agents: a workspace file tree, document tabs, rendered previews, and a Quote & ask side chat for any selected passage.",
   "license": "MIT",
   "repository": {
@@ -26,7 +26,7 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@getpaseo/plugin": "0.18.1",
+    "@getpaseo/plugin": "0.21.6",
     "@tanstack/react-query": "^5.90.11",
     "@types/mdast": "^4.0.4",
     "@types/node": "^24.19.2",

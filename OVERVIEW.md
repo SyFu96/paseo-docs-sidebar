@@ -10,7 +10,7 @@ Open documents, expanded folders, and the tree visibility are stored in the expl
 
 ## Setup
 
-Requires Paseo 0.17.4 or later. No account, token, or external service is needed.
+Requires Paseo 0.19.0 or later. No account, token, or external service is needed.
 
 Open the command center and choose "Docs: open on the right", or pick the Docs tab from the explorer's new-tab menu.
 

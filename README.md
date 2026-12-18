@@ -44,7 +44,7 @@ A Paseo plugin that turns the right explorer into a document workspace beside yo
 
 ## Requirements
 
-- Paseo 0.17.4 or later.
+- Paseo 0.19.0 or later.
 - Desktop client for Word, HTML, PDF, and math previews. Markdown text and images work on other clients.
 
 ## Install

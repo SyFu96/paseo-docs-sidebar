@@ -19,8 +19,8 @@ export default function contribute(client: PluginClientContext) {
     icon: "BookOpen",
     keywords: ["docs", "markdown", "document", "preview", "文件", "文档", "预览"],
     context: "workspace",
-    onSelect({ openPanel }) {
-      openPanel("docs", { location: "explorer" });
+    onSelect({ workspaceLayout }) {
+      workspaceLayout.open({ panelId: "docs" });
     },
   });
 
@@ -30,8 +30,8 @@ export default function contribute(client: PluginClientContext) {
     icon: "BookOpen",
     keywords: ["docs", "markdown", "document", "preview", "文件", "文档", "预览"],
     context: "agent",
-    onSelect({ openPanel }) {
-      openPanel("docs", { location: "explorer" });
+    onSelect({ workspaceLayout }) {
+      workspaceLayout.open({ panelId: "docs" });
     },
   });
 
@@ -45,7 +45,9 @@ export default function contribute(client: PluginClientContext) {
 
   const openDocs = (workspaceId: string, path: string): boolean => {
     try {
-      client.openPanel("docs", { workspaceId, location: "explorer" });
+      client
+        .workspaceLayout(workspaceId)
+        .open({ panelId: "docs" }, { placement: { type: "explorer" } });
     } catch {
       return false;
     }
