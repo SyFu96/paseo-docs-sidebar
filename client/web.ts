@@ -853,7 +853,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 .title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .kicker { flex: 0 0 auto; color: var(--dq-muted); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; }
 .path { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dq-faint); font-size: 11px; }
-.quote {
+.card .quote {
   max-height: 60px;
   overflow: hidden;
   padding-left: 9px;
@@ -1335,7 +1335,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
   const button = (action: string) => find<QuoteButton>(`button[data-action="${action}"]`);
 
   const panel = find<QuoteElement>(".panel");
-  const quotePreview = find<QuoteElement>(".quote");
+  const quotePreview = find<QuoteElement>(".card .quote");
   const pathLabel = find<QuoteElement>(".path");
   const modelTrigger = find<QuoteButton>('button[data-action="model-picker"]');
   const modelTriggerLabel = find<QuoteElement>(".model-trigger-label");
