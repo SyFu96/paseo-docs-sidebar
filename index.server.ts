@@ -10,11 +10,13 @@ import {
 } from "./server/docs";
 import { renderMathInMarkdown } from "./server/math";
 import { sanitizeMarkdownImages } from "./server/markdown-sanitize";
+import { readQuoteImage } from "./server/quote-images";
 import {
   findDocxRpc,
   listDirectoryRpc,
   readBytesRpc,
   readDocxRpc,
+  readQuoteImageRpc,
   readTextRpc,
   renderMathRpc,
   resolveDocPathRpc,
@@ -27,6 +29,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(searchFilesRpc, searchFiles);
   server.handle(readTextRpc, readTextFile);
   server.handle(readBytesRpc, readBinaryFile);
+  server.handle(readQuoteImageRpc, readQuoteImage);
   server.handle(readDocxRpc, readDocxFile);
   server.handle(findDocxRpc, findDocxFile);
   server.handle(resolveDocPathRpc, resolveDocPath);

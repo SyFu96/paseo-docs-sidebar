@@ -40,6 +40,22 @@ export const readBytesRpc = defineRpc({
   output: z.instanceof(Uint8Array),
 });
 
+/**
+ * Reads a local image referenced by a quote-chat reply. The daemon resolves workspace images
+ * inside the workspace root and attachment images inside its own Paseo attachment folders. Empty
+ * bytes mean the source is not an allowed local image.
+ */
+export const readQuoteImageRpc = defineRpc({
+  name: "docs.read_quote_image",
+  input: z.object({
+    root: z.string().min(1),
+    basePath: z.string().max(8192).nullable(),
+    source: z.string().min(1).max(8192),
+  }),
+  // A top-level Uint8Array crosses the plugin RPC boundary as binary.
+  output: z.instanceof(Uint8Array),
+});
+
 export const readDocxRpc = defineRpc({
   name: "docs.read_docx",
   input: z.object({ root: z.string().min(1), path: z.string().min(1) }),

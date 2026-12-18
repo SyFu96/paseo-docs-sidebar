@@ -5,7 +5,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, memo, type ComponentRef } from "react";
 import { PanResponder, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { docKind, fileName, mimeType, readBytesRpc, renderMathRpc } from "../shared/docs";
+import { docKind, fileName, readQuoteImageRpc, renderMathRpc } from "../shared/docs";
+import { localImageMimeType } from "../shared/quote-image-source";
 import { DocDrawer } from "./doc-drawer";
 import { docIcon } from "./doc-icon";
 import type { DocFindResult } from "./docx-find";
@@ -22,7 +23,6 @@ import { ContextMenuItem } from "./context-menu-item";
 import { translate, type DocsMessageKey } from "./i18n";
 import { DocsI18nProvider, useDocsI18n } from "./i18n-react";
 import { absolutePath } from "./path-utils";
-import { quoteImageFile } from "./quote-images";
 import { DEFAULT_DOCS_PANEL_STATE, docsPanelStateSchema, withQuoteChat, type DocsPanelState } from "./state";
 import { installDocQuote, interceptEscapeKey } from "./web";
 
@@ -60,17 +60,17 @@ export function DocsPanel({ theme, layout, workspaceId, host, tab, navigation }:
   const [state, setState] = useTabState(tab, docsPanelStateSchema, DEFAULT_DOCS_PANEL_STATE);
   const paseo = usePaseo();
   const renderMath = useRpc(renderMathRpc);
-  const readBytes = useRpc(readBytesRpc);
+  const fetchQuoteImage = useRpc(readQuoteImageRpc);
   const [panelNode, setPanelNode] = useState<unknown>(null);
   const [quoteSurface, setQuoteSurface] = useState<unknown>(null);
   const [quoteInitVersion, setQuoteInitVersion] = useState(0);
   const paseoRef = useRef(paseo);
   const renderMathRef = useRef(renderMath);
-  const readBytesRef = useRef(readBytes);
+  const fetchQuoteImageRef = useRef(fetchQuoteImage);
   const navigationRef = useRef(navigation);
   paseoRef.current = paseo;
   renderMathRef.current = renderMath;
-  readBytesRef.current = readBytes;
+  fetchQuoteImageRef.current = fetchQuoteImage;
   navigationRef.current = navigation;
   const workspace = useWorkspace(workspaceId, (item) => ({
     directory: item.directory,
@@ -155,14 +155,19 @@ export function DocsPanel({ theme, layout, workspaceId, host, tab, navigation }:
   stateRef.current = state;
   quoteChatsRef.current = state.quoteChats;
 
-  // Replies often end with a local image. Read it on the host that owns the workspace so a remote
-  // daemon's temp attachments work too, then hand the bytes to the quote window for a blob URL.
+  // Replies often end with a local image. The daemon resolves it inside the workspace or Paseo's
+  // own attachment folders, so a reply cannot pick an arbitrary directory to read from.
   const readQuoteImage = async (source: string) => {
-    const file = quoteImageFile(source, root ?? "", stateRef.current.active);
-    if (!file) return null;
-    const bytes = await readBytesRef.current(file);
-    if (bytes.length > MAX_QUOTE_IMAGE_BYTES) return null;
-    return { bytes, mimeType: mimeType(file.path) };
+    if (!root) return null;
+    const mime = localImageMimeType(source);
+    if (!mime) return null;
+    const bytes = await fetchQuoteImageRef.current({
+      root,
+      basePath: stateRef.current.active,
+      source,
+    });
+    if (bytes.length === 0 || bytes.length > MAX_QUOTE_IMAGE_BYTES) return null;
+    return { bytes, mimeType: mime };
   };
 
   // The selection bar is installed once per mounted preview. The callbacks read refs, so the
