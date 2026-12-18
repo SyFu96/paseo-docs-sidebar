@@ -746,6 +746,10 @@ interface DocModelChoice {
   defaultThinking: string;
 }
 
+/** How long the quote card waits for a cold provider catalog to finish loading. */
+const MODEL_LOAD_TIMEOUT_MS = 12_000;
+const MODEL_LOAD_RETRY_MS = 400;
+
 export interface DocQuoteInstallerOptions {
   /** The docs panel root. */
   container: unknown;
@@ -1620,14 +1624,29 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     renderThinking();
   };
 
+  const snapshotStillLoading = (snapshot: {
+    entries: ReadonlyArray<{ enabled?: boolean; status?: string }>;
+  }) => snapshot.entries.some((entry) => entry.enabled !== false && entry.status === "loading");
+
   const loadModels = () => {
     if (modelLoading || (modelChoices && modelChoices.length > 0)) return modelLoading;
     modelError = "";
+    modelChoices = null;
     if (!modelPicker.hidden) renderModelList();
-    modelLoading = options
-      .getPaseo()
-      .providers.snapshot(options.workspaceRoot ? { cwd: options.workspaceRoot } : undefined)
-      .then((snapshot) => {
+    const providers = options.getPaseo().providers;
+    const listOptions = options.workspaceRoot ? { cwd: options.workspaceRoot } : undefined;
+    modelLoading = (async () => {
+      try {
+        // A daemon starting fresh lists provider catalogs lazily per workspace: the first
+        // snapshot for a cold workspace returns "loading" with no models. Wait for the catalog
+        // instead of showing an empty model picker.
+        const deadline = Date.now() + MODEL_LOAD_TIMEOUT_MS;
+        let snapshot = await providers.snapshot(listOptions);
+        while (snapshotStillLoading(snapshot) && Date.now() < deadline) {
+          await new Promise<void>((resolve) => setTimeout(resolve, MODEL_LOAD_RETRY_MS));
+          snapshot = await providers.snapshot(listOptions);
+        }
+        if (snapshotStillLoading(snapshot)) throw new Error(t("quote.modelsStillLoading"));
         const choices: DocModelChoice[] = [];
         for (const entry of snapshot.entries) {
           if (entry.enabled === false) continue;
@@ -1662,8 +1681,7 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
         updateModelTrigger();
         renderThinking();
         if (!modelPicker.hidden) renderModelList();
-      })
-      .catch((cause: unknown) => {
+      } catch (cause) {
         modelChoices = null;
         modelError = docQuoteMessage(cause, options.language);
         selectedModel = "";
@@ -1671,10 +1689,10 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
         updateModelTrigger();
         renderThinking();
         if (!modelPicker.hidden) renderModelList();
-      })
-      .finally(() => {
+      } finally {
         modelLoading = null;
-      });
+      }
+    })();
     return modelLoading;
   };
 
