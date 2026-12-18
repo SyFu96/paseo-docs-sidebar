@@ -30,7 +30,23 @@ export const searchFilesRpc = defineRpc({
 export const readTextRpc = defineRpc({
   name: "docs.read_text",
   input: z.object({ root: z.string().min(1), path: z.string().min(1) }),
-  output: z.object({ text: z.string(), truncated: z.boolean() }),
+  output: z.object({
+    text: z.string(),
+    truncated: z.boolean(),
+    /** SHA-256 of the bytes read, used to detect outside edits before saving. */
+    version: z.string(),
+  }),
+});
+
+export const writeTextRpc = defineRpc({
+  name: "docs.write_text",
+  input: z.object({
+    root: z.string().min(1),
+    path: z.string().min(1),
+    text: z.string().max(2 * 1024 * 1024),
+    expectedVersion: z.string().min(1),
+  }),
+  output: z.object({ version: z.string() }),
 });
 
 export const readBytesRpc = defineRpc({

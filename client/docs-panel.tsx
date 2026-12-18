@@ -1,11 +1,18 @@
 import type { PluginWorkspacePanelProps } from "@getpaseo/plugin/client";
 import { usePaseo, useRpc, useTabState, useWorkspace } from "@getpaseo/plugin/client";
 import { Icon, copyText, useToast } from "@getpaseo/plugin/client/ui";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, memo, type ComponentRef } from "react";
 import { PanResponder, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { docKind, fileName, readQuoteImageRpc, renderMathRpc } from "../shared/docs";
+import {
+  docKind,
+  fileName,
+  readQuoteImageRpc,
+  readTextRpc,
+  renderMathRpc,
+  writeTextRpc,
+} from "../shared/docs";
 import { localImageMimeType } from "../shared/quote-image-source";
 import { DocDrawer } from "./doc-drawer";
 import { docIcon } from "./doc-icon";
@@ -20,7 +27,7 @@ import { FileTree } from "./file-tree";
 import { DocPreview } from "./preview";
 import type { WebContextEvent, WebContextNode } from "./dom-context";
 import { ContextMenuItem } from "./context-menu-item";
-import { translate, type DocsMessageKey } from "./i18n";
+import { translate, translateError, type DocsMessageKey } from "./i18n";
 import { DocsI18nProvider, useDocsI18n } from "./i18n-react";
 import { absolutePath } from "./path-utils";
 import { DEFAULT_DOCS_PANEL_STATE, docsPanelStateSchema, withQuoteChat, type DocsPanelState } from "./state";
@@ -46,6 +53,20 @@ interface DocFindState {
   error: boolean;
 }
 
+interface DocsEditState {
+  path: string;
+  draft: string;
+  original: string;
+  version: string;
+  saving: boolean;
+  error: string;
+}
+
+function isEditableDoc(path: string): boolean {
+  const kind = docKind(path);
+  return kind === "markdown" || kind === "text" || kind === "html";
+}
+
 const EMPTY_DOC_FIND: DocFindState = {
   path: null,
   query: "",
@@ -61,6 +82,9 @@ export function DocsPanel({ theme, layout, workspaceId, host, tab, navigation }:
   const paseo = usePaseo();
   const renderMath = useRpc(renderMathRpc);
   const fetchQuoteImage = useRpc(readQuoteImageRpc);
+  const readText = useRpc(readTextRpc);
+  const writeText = useRpc(writeTextRpc);
+  const [editing, setEditing] = useState<DocsEditState | null>(null);
   const [panelNode, setPanelNode] = useState<unknown>(null);
   const [quoteSurface, setQuoteSurface] = useState<unknown>(null);
   const [quoteInitVersion, setQuoteInitVersion] = useState(0);
@@ -86,6 +110,7 @@ export function DocsPanel({ theme, layout, workspaceId, host, tab, navigation }:
     [language],
   );
   const active = state.active;
+  const editable = active ? isEditableDoc(active) : false;
   const sourceAvailable = active
     ? docKind(active) === "markdown" || docKind(active) === "html"
     : false;
@@ -98,6 +123,13 @@ export function DocsPanel({ theme, layout, workspaceId, host, tab, navigation }:
   const [treeMounted, setTreeMounted] = useState(state.showTree);
 
   const update = (patch: Partial<DocsPanelState>) => setState({ ...state, ...patch });
+
+  const editTextQuery = useQuery({
+    queryKey: ["docs", "text", host.id, root, active],
+    queryFn: () => readText({ root: root ?? "", path: active ?? "" }),
+    enabled: Boolean(root && active && editable),
+    staleTime: 2_000,
+  });
 
   const resetFind = () => setFind(EMPTY_DOC_FIND);
   const findQuery = useDebouncedFindQuery(active, find.query);
@@ -155,6 +187,68 @@ export function DocsPanel({ theme, layout, workspaceId, host, tab, navigation }:
   stateRef.current = state;
   quoteChatsRef.current = state.quoteChats;
 
+  const activeEdit = editing && editing.path === active ? editing : null;
+  const canEdit =
+    Boolean(active && editable && editTextQuery.data && !editTextQuery.data.truncated) &&
+    !activeEdit;
+
+  const startEdit = () => {
+    if (!active || !editable || !editTextQuery.data || editTextQuery.data.truncated) return;
+    setFind(EMPTY_DOC_FIND);
+    setEditing({
+      path: active,
+      draft: editTextQuery.data.text,
+      original: editTextQuery.data.text,
+      version: editTextQuery.data.version,
+      saving: false,
+      error: "",
+    });
+    if (!stateRef.current.source) updateRef.current({ source: true });
+  };
+
+  const cancelEdit = () => setEditing(null);
+
+  const changeEditDraft = useCallback((text: string) => {
+    setEditing((current) => (current ? { ...current, draft: text, error: "" } : current));
+  }, []);
+
+  const saveEdit = async () => {
+    const current = editing;
+    if (!current || current.saving || !root) return;
+    if (current.draft === current.original) {
+      setEditing(null);
+      return;
+    }
+    setEditing({ ...current, saving: true, error: "" });
+    try {
+      const saved = await writeText({
+        root,
+        path: current.path,
+        text: current.draft,
+        expectedVersion: current.version,
+      });
+      queryClient.setQueryData(["docs", "text", host.id, root, current.path], {
+        text: current.draft,
+        truncated: false,
+        version: saved.version,
+      });
+      setEditing(null);
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : String(cause);
+      setEditing((latest) =>
+        latest && latest.path === current.path
+          ? { ...latest, saving: false, error: translateError(language, message) }
+          : latest,
+      );
+    }
+  };
+
+  useEffect(() => {
+    setEditing((current) =>
+      current && (current.path !== active || !editable) ? null : current,
+    );
+  }, [active, editable]);
+
   // Replies often end with a local image. The daemon resolves it inside the workspace or Paseo's
   // own attachment folders, so a reply cannot pick an arbitrary directory to read from.
   const readQuoteImage = async (source: string) => {
@@ -171,9 +265,10 @@ export function DocsPanel({ theme, layout, workspaceId, host, tab, navigation }:
   };
 
   // The selection bar is installed once per mounted preview. The callbacks read refs, so the
-  // active document and host navigation stay current without reinstalling the overlay.
+  // active document and host navigation stay current without reinstalling the overlay. Editing
+  // removes the bar so selecting text in the editor stays native.
   useEffect(() => {
-    if (!panelNode || !quoteSurface) return;
+    if (!panelNode || !quoteSurface || activeEdit) return;
     return installDocQuote({
       container: panelNode,
       surface: quoteSurface,
@@ -196,7 +291,16 @@ export function DocsPanel({ theme, layout, workspaceId, host, tab, navigation }:
         ? (agentId) => navigationRef.current?.openAgent({ agentId })
         : undefined,
     });
-  }, [panelNode, quoteSurface, workspaceId, root, language, Boolean(navigation), quoteInitVersion]);
+  }, [
+    panelNode,
+    quoteSurface,
+    workspaceId,
+    root,
+    language,
+    Boolean(navigation),
+    quoteInitVersion,
+    Boolean(activeEdit),
+  ]);
 
   // v1.6.6 and earlier stored one quote chat without its workspace. Resolve the child agent's
   // workspace once and move it into the per-workspace map, so switching workspaces cannot show
@@ -411,7 +515,7 @@ export function DocsPanel({ theme, layout, workspaceId, host, tab, navigation }:
           >
             {workspace.name}
           </Text>
-          {findAvailable ? (
+          {findAvailable && !activeEdit ? (
             <DocFindField
               theme={theme}
               compact={layout.compact}
@@ -427,7 +531,7 @@ export function DocsPanel({ theme, layout, workspaceId, host, tab, navigation }:
             />
           ) : null}
         </View>
-        {sourceAvailable ? (
+        {sourceAvailable && !activeEdit ? (
           <IconButton
             theme={theme}
             icon={state.source ? "Eye" : "Code2"}
@@ -435,7 +539,41 @@ export function DocsPanel({ theme, layout, workspaceId, host, tab, navigation }:
             onPress={() => update({ source: !state.source })}
           />
         ) : null}
-        <IconButton theme={theme} icon="RefreshCw" label={t("panel.refresh")} onPress={refresh} />
+        {activeEdit ? (
+          <>
+            <IconButton
+              theme={theme}
+              icon="Check"
+              label={t("panel.save")}
+              disabled={activeEdit.saving || activeEdit.draft === activeEdit.original}
+              onPress={() => void saveEdit()}
+            />
+            <IconButton
+              theme={theme}
+              icon="X"
+              label={t("panel.cancel")}
+              disabled={activeEdit.saving}
+              onPress={cancelEdit}
+            />
+          </>
+        ) : (
+          <>
+            {canEdit ? (
+              <IconButton
+                theme={theme}
+                icon="Pencil"
+                label={t("panel.edit")}
+                onPress={startEdit}
+              />
+            ) : null}
+            <IconButton
+              theme={theme}
+              icon="RefreshCw"
+              label={t("panel.refresh")}
+              onPress={refresh}
+            />
+          </>
+        )}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t(
@@ -549,6 +687,16 @@ export function DocsPanel({ theme, layout, workspaceId, host, tab, navigation }:
               findActive={findActive}
               onFindResult={reportFind}
               onOpenDoc={openDoc}
+              editing={
+                activeEdit
+                  ? {
+                      draft: activeEdit.draft,
+                      saving: activeEdit.saving,
+                      error: activeEdit.error,
+                      onChangeText: changeEditDraft,
+                    }
+                  : null
+              }
             />
           </View>
         ) : (
@@ -823,16 +971,20 @@ function IconButton({
   icon,
   label,
   onPress,
+  disabled = false,
 }: {
   theme: PluginTheme;
   icon: string;
   label: string;
   onPress(): void;
+  disabled?: boolean;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => ({
         width: 26,
@@ -840,7 +992,8 @@ function IconButton({
         alignItems: "center",
         justifyContent: "center",
         borderRadius: 6,
-        backgroundColor: pressed ? theme.colors.surface2 : "transparent",
+        opacity: disabled ? 0.35 : 1,
+        backgroundColor: pressed && !disabled ? theme.colors.surface2 : "transparent",
       })}
     >
       <Icon name={icon} size={14} color={theme.colors.foregroundMuted} />

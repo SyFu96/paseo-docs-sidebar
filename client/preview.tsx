@@ -10,7 +10,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Image, Platform, Pressable, ScrollView, Text, View } from "react-native";
+import { Image, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import {
   docKind,
@@ -46,6 +46,13 @@ interface DocPreviewProps {
   findActive: number;
   onFindResult(result: DocFindResult): void;
   onOpenDoc(path: string): void;
+  /** Present while the panel is editing this document's source text. */
+  editing?: {
+    draft: string;
+    saving: boolean;
+    error: string;
+    onChangeText(text: string): void;
+  } | null;
 }
 
 export function DocPreview({
@@ -59,6 +66,7 @@ export function DocPreview({
   findActive,
   onFindResult,
   onOpenDoc,
+  editing,
 }: DocPreviewProps) {
   const { t, language } = useDocsI18n();
   const kind = docKind(path);
@@ -229,6 +237,18 @@ export function DocPreview({
     }
     if (textQuery.isError) {
       return pane(<Notice theme={theme} text={t("preview.readFailed", { path })} />);
+    }
+    if (editing) {
+      return pane(
+        <SourceEditor
+          theme={theme}
+          compact={compact}
+          draft={editing.draft}
+          saving={editing.saving}
+          error={editing.error}
+          onChangeText={editing.onChangeText}
+        />,
+      );
     }
     const { text, truncated } = textQuery.data;
     if (kind === "markdown" && !sourceMode) {
@@ -520,6 +540,75 @@ function ScriptEnableOverlay({ onEnable }: { onEnable(): void }) {
       },
       t("preview.enableChart"),
     ),
+  );
+}
+
+function SourceEditor({
+  theme,
+  compact,
+  draft,
+  saving,
+  error,
+  onChangeText,
+}: {
+  theme: PluginTheme;
+  compact: boolean;
+  draft: string;
+  saving: boolean;
+  error: string;
+  onChangeText(text: string): void;
+}) {
+  const { t } = useDocsI18n();
+  const status = error || (saving ? t("panel.saving") : "");
+  return (
+    <View style={{ flex: 1, backgroundColor: theme.colors.surface0 }}>
+      <View
+        style={{
+          paddingHorizontal: 12,
+          paddingVertical: 6,
+          borderBottomWidth: 1,
+          borderColor: theme.colors.border,
+          backgroundColor: theme.colors.surface1,
+        }}
+      >
+        <Text
+          selectable
+          style={{
+            color: error ? theme.colors.foreground : theme.colors.foregroundMuted,
+            fontSize: 11,
+            lineHeight: 15,
+            fontWeight: error ? "600" : "400",
+          }}
+        >
+          {status || t("panel.editing")}
+        </Text>
+      </View>
+      <TextInput
+        multiline
+        value={draft}
+        onChangeText={onChangeText}
+        editable={!saving}
+        autoCapitalize="none"
+        autoCorrect={false}
+        spellCheck={false}
+        accessibilityLabel={t("panel.edit")}
+        style={{
+          flex: 1,
+          minHeight: 0,
+          margin: compact ? 8 : 12,
+          padding: 12,
+          color: theme.colors.foreground,
+          backgroundColor: theme.colors.surface2,
+          borderWidth: 1,
+          borderColor: theme.colors.border,
+          borderRadius: 8,
+          fontFamily: "monospace",
+          fontSize: 12,
+          lineHeight: 18,
+          textAlignVertical: "top",
+        }}
+      />
+    </View>
   );
 }
 

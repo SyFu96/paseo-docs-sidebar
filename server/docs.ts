@@ -1,7 +1,9 @@
 import { promises as fs } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import type { RpcInput } from "@getpaseo/plugin";
 import {
+  docKind,
   findDocxRpc,
   joinRelative,
   listDirectoryRpc,
@@ -10,6 +12,7 @@ import {
   readTextRpc,
   resolveDocPathRpc,
   searchFilesRpc,
+  writeTextRpc,
   type FileEntry,
 } from "../shared/docs";
 import { convertDocx } from "./docx";
@@ -100,10 +103,14 @@ export async function listDirectory({
   return { entries: sortEntries(entries) };
 }
 
+function hashBytes(data: Uint8Array): string {
+  return createHash("sha256").update(data).digest("hex");
+}
+
 export async function readTextFile({
   root,
   path: relative,
-}: RpcInput<typeof readTextRpc>): Promise<{ text: string; truncated: boolean }> {
+}: RpcInput<typeof readTextRpc>): Promise<{ text: string; truncated: boolean; version: string }> {
   const workspaceRoot = assertRoot(root);
   const file = await resolveReadableFile(workspaceRoot, relative);
   const stat = await fs.stat(file);
@@ -113,13 +120,64 @@ export async function readTextFile({
   try {
     const buffer = Buffer.alloc(limit);
     const { bytesRead } = await handle.read(buffer, 0, limit, 0);
+    const bytes = buffer.subarray(0, bytesRead);
     return {
-      text: buffer.subarray(0, bytesRead).toString("utf8"),
+      text: bytes.toString("utf8"),
       truncated: stat.size > bytesRead,
+      version: hashBytes(bytes),
     };
   } finally {
     await handle.close();
   }
+}
+
+/**
+ * Saves an edited text document inside the workspace. Only regular Markdown, HTML, or text files
+ * up to the text read limit can be saved; the expected version must match the current bytes so an
+ * edit made elsewhere is never overwritten silently. The write is atomic and keeps the file's
+ * existing permissions and line-ending style.
+ */
+export async function writeTextFile({
+  root,
+  path: relative,
+  text,
+  expectedVersion,
+}: RpcInput<typeof writeTextRpc>): Promise<{ version: string }> {
+  const kind = docKind(relative);
+  if (kind !== "markdown" && kind !== "text" && kind !== "html") {
+    throw new Error("不支持编辑此类型的文件");
+  }
+  const workspaceRoot = await fs.realpath(assertRoot(root));
+  const file = await resolveRealInside(workspaceRoot, relative);
+  const stat = await fs.stat(file);
+  if (!stat.isFile()) throw new Error("不是文件");
+  if (stat.size > MAX_TEXT_BYTES) throw new Error("文件过大，无法编辑");
+  const current = await fs.readFile(file);
+  if (hashBytes(current) !== expectedVersion) {
+    throw new Error("文件已被其他程序修改，请刷新后再编辑");
+  }
+
+  // Keep the existing line-ending style so a Windows CRLF document does not turn into a whole-file
+  // diff after a small edit; the client editor works in LF.
+  const canonical = text.replace(/\r\n?/g, "\n");
+  const output = current.includes("\r\n") ? canonical.replace(/\n/g, "\r\n") : canonical;
+  const data = Buffer.from(output, "utf8");
+  if (data.length > MAX_TEXT_BYTES) throw new Error("文件过大，无法编辑");
+  if (data.equals(current)) return { version: expectedVersion };
+
+  const temp = path.join(
+    path.dirname(file),
+    `.${path.basename(file)}.${randomUUID()}.paseo-edit.tmp`,
+  );
+  try {
+    await fs.writeFile(temp, data, { mode: stat.mode });
+    await fs.chmod(temp, stat.mode);
+    await fs.rename(temp, file);
+  } catch (error) {
+    await fs.rm(temp, { force: true }).catch(() => undefined);
+    throw error;
+  }
+  return { version: hashBytes(data) };
 }
 
 export async function readBinaryFile({

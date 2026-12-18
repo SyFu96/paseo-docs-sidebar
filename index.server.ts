@@ -7,6 +7,7 @@ import {
   readTextFile,
   resolveDocPath,
   searchFiles,
+  writeTextFile,
 } from "./server/docs";
 import { renderMathInMarkdown } from "./server/math";
 import { sanitizeMarkdownImages } from "./server/markdown-sanitize";
@@ -22,12 +23,14 @@ import {
   resolveDocPathRpc,
   sanitizeMarkdownRpc,
   searchFilesRpc,
+  writeTextRpc,
 } from "./shared/docs";
 
 export default function contribute(server: PluginServerContext) {
   server.handle(listDirectoryRpc, listDirectory);
   server.handle(searchFilesRpc, searchFiles);
   server.handle(readTextRpc, readTextFile);
+  server.handle(writeTextRpc, writeTextFile);
   server.handle(readBytesRpc, readBinaryFile);
   server.handle(readQuoteImageRpc, readQuoteImage);
   server.handle(readDocxRpc, readDocxFile);
