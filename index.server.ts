@@ -12,6 +12,7 @@ import {
 import { renderMathInMarkdown } from "./server/math";
 import { sanitizeMarkdownImages } from "./server/markdown-sanitize";
 import { readQuoteImage } from "./server/quote-images";
+import { quoteSettings } from "./shared/quote-settings";
 import {
   findDocxRpc,
   listDirectoryRpc,
@@ -27,6 +28,7 @@ import {
 } from "./shared/docs";
 
 export default function contribute(server: PluginServerContext) {
+  server.registerSettings(quoteSettings);
   server.handle(listDirectoryRpc, listDirectory);
   server.handle(searchFilesRpc, searchFiles);
   server.handle(readTextRpc, readTextFile);

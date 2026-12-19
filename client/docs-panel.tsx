@@ -1,5 +1,11 @@
 import type { PluginWorkspacePanelProps } from "@getpaseo/plugin/client";
-import { usePaseo, useRpc, useTabState, useWorkspace } from "@getpaseo/plugin/client";
+import {
+  usePaseo,
+  useRpc,
+  useSettings,
+  useTabState,
+  useWorkspace,
+} from "@getpaseo/plugin/client";
 import { Icon, copyText, useToast } from "@getpaseo/plugin/client/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, memo, type ComponentRef } from "react";
@@ -14,6 +20,7 @@ import {
   writeTextRpc,
 } from "../shared/docs";
 import { localImageMimeType } from "../shared/quote-image-source";
+import { quoteSettings, type DefaultQuoteModel } from "../shared/quote-settings";
 import { DocDrawer } from "./doc-drawer";
 import { docIcon } from "./doc-icon";
 import type { DocFindResult } from "./docx-find";
@@ -84,6 +91,18 @@ export function DocsPanel({ theme, layout, workspaceId, host, tab, navigation }:
   const fetchQuoteImage = useRpc(readQuoteImageRpc);
   const readText = useRpc(readTextRpc);
   const writeText = useRpc(writeTextRpc);
+  const settings = useSettings(quoteSettings);
+  const defaultQuoteModel: DefaultQuoteModel | null =
+    settings.status === "ready" ? settings.values.defaultModel : null;
+  const defaultQuoteModelKey = defaultQuoteModel
+    ? [
+        defaultQuoteModel.provider,
+        defaultQuoteModel.model,
+        defaultQuoteModel.thinkingOptionId ?? "",
+        defaultQuoteModel.providerLabel ?? "",
+        defaultQuoteModel.modelLabel ?? "",
+      ].join("\u001F")
+    : "";
   const [editing, setEditing] = useState<DocsEditState | null>(null);
   const [panelNode, setPanelNode] = useState<unknown>(null);
   const [quoteSurface, setQuoteSurface] = useState<unknown>(null);
@@ -290,6 +309,7 @@ export function DocsPanel({ theme, layout, workspaceId, host, tab, navigation }:
       openAgent: navigation
         ? (agentId) => navigationRef.current?.openAgent({ agentId })
         : undefined,
+      defaultModel: defaultQuoteModel,
     });
   }, [
     panelNode,
@@ -300,6 +320,7 @@ export function DocsPanel({ theme, layout, workspaceId, host, tab, navigation }:
     Boolean(navigation),
     quoteInitVersion,
     Boolean(activeEdit),
+    defaultQuoteModelKey,
   ]);
 
   // v1.6.6 and earlier stored one quote chat without its workspace. Resolve the child agent's

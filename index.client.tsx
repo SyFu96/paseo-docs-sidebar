@@ -1,6 +1,7 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { DocsPanel } from "./client/docs-panel";
 import { requestDocReveal, resolveDocReveal } from "./client/doc-reveal";
+import { QuoteSettingsScreen } from "./client/settings";
 import { currentWorkspaceIdFromLocation, interceptAgentDocLinks } from "./client/web";
 import { resolveDocPathRpc } from "./shared/docs";
 
@@ -11,6 +12,24 @@ export default function contribute(client: PluginClientContext) {
     icon: "BookOpen",
     locations: ["explorer"],
     Component: DocsPanel,
+  });
+
+  client.addSettingsScreen({
+    id: "quote",
+    title: "引用提问",
+    icon: "MessageSquareQuote",
+    Component: QuoteSettingsScreen,
+  });
+
+  client.addCommandCenterItem({
+    id: "open-quote-settings",
+    title: "文档：引用提问设置",
+    icon: "SlidersHorizontal",
+    keywords: ["docs", "quote", "model", "settings", "文档", "引用", "模型", "设置"],
+    context: "global",
+    onSelect() {
+      client.openSettings("quote");
+    },
   });
 
   client.addCommandCenterItem({

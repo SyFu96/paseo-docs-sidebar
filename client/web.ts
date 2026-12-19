@@ -771,6 +771,14 @@ export interface DocQuoteInstallerOptions {
   documentPath(): string | null;
   /** Restores the last quote chat after a panel reload or app restart. */
   initialChat?: { agentId: string; title: string; question?: string; quote?: string } | null;
+  /** Model pre-selected for a new quote when the user configured a default quote model. */
+  defaultModel?: {
+    provider: string;
+    model: string;
+    thinkingOptionId?: string | null;
+    providerLabel?: string;
+    modelLabel?: string;
+  } | null;
   /** Keeps the last quote chat in the explorer tab state; null ends it. */
   onChatChange?(chat: {
     agentId: string;
@@ -1454,11 +1462,15 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     }
     quoteImages.clear();
   };
+  const configuredDefault = options.defaultModel ?? null;
+  const configuredDefaultValue = configuredDefault
+    ? `${configuredDefault.provider}\u001F${configuredDefault.model}`
+    : "";
   let modelChoices: DocModelChoice[] | null = null;
   let modelLoading: Promise<void> | null = null;
   let modelError = "";
-  let selectedModel = "";
-  let selectedThinking = "";
+  let selectedModel = configuredDefaultValue;
+  let selectedThinking = configuredDefault?.thinkingOptionId ?? "";
   let drag: {
     pointerId: number;
     startX: number;
@@ -1495,9 +1507,15 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     const choice = selectedModel
       ? modelChoices?.find((item) => modelValue(item) === selectedModel)
       : null;
+    const configuredLabel =
+      configuredDefault && selectedModel === configuredDefaultValue
+        ? `${configuredDefault.providerLabel ?? configuredDefault.provider} · ${
+            configuredDefault.modelLabel ?? configuredDefault.model
+          }`
+        : "";
     modelTriggerLabel.textContent = choice
       ? `${choice.providerLabel} · ${choice.label}`
-      : t("quote.followModel");
+      : configuredLabel || t("quote.followModel");
   };
 
   const filteredModelChoices = () => {
@@ -1675,8 +1693,8 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
         modelChoices = choices;
         modelError = choices.length === 0 ? t("quote.noModels") : "";
         if (selectedModel && !choices.some((choice) => modelValue(choice) === selectedModel)) {
-          selectedModel = "";
-          selectedThinking = "";
+          selectedModel = configuredDefaultValue;
+          selectedThinking = configuredDefault?.thinkingOptionId ?? "";
         }
         updateModelTrigger();
         renderThinking();
@@ -1684,8 +1702,10 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
       } catch (cause) {
         modelChoices = null;
         modelError = docQuoteMessage(cause, options.language);
-        selectedModel = "";
-        selectedThinking = "";
+        if (selectedModel !== configuredDefaultValue) {
+          selectedModel = configuredDefaultValue;
+          selectedThinking = configuredDefault?.thinkingOptionId ?? "";
+        }
         updateModelTrigger();
         renderThinking();
         if (!modelPicker.hidden) renderModelList();
