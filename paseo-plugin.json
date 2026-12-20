@@ -1,12 +1,12 @@
 {
   "id": "docs-sidebar",
-  "name": "Docs sidebar — read & ask",
-  "description": "Browse and discuss documents beside your agents: open a file from chat, read it in the sidebar with a file tree and tabs, and quote any selected passage into a side chat.",
+  "name": "Docs sidebar — read, edit & ask",
+  "description": "Read, edit and discuss documents beside your agents: open and edit Markdown, HTML and text files in the sidebar, keep your reading position across edits and refreshes, and quote any selected passage into a side chat with a default model you choose.",
   "icon": "assets/icon.png",
   "translations": {
     "zh-CN": {
-      "name": "Docs 文档区 — 阅读与提问",
-      "description": "在侧栏一边读文档、一边和 agent 讨论：会话里点一下输出文件即可打开，文件树、文档标签、渲染预览齐全，选中任意段落还能引用提问。"
+      "name": "Docs 文档区 — 阅读、编辑与提问",
+      "description": "在侧栏一边读文档、改文档、一边和 agent 讨论：可直接修改 Markdown、HTML 和文本文件，修改、刷新或切换视图后仍留在原来的阅读位置，还能把选中段落引用到侧聊提问，并可为引用设置默认模型。"
     }
   },
   "media": [

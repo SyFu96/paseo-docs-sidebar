@@ -1,6 +1,6 @@
-# Docs sidebar — read & ask
+# Docs sidebar — read, edit & ask
 
-A Paseo plugin that turns the right explorer into a document workspace beside your agents: open a file from an agent's answer in the sidebar, browse the workspace tree, keep documents open as tabs, and quote any selected passage into a side chat.
+A Paseo plugin that turns the right explorer into a document workspace beside your agents: open a file from an agent's answer in the sidebar, edit Markdown, HTML, and text files in place, browse the workspace tree, keep documents open as tabs, and quote any selected passage into a side chat with a default model you choose.
 
 ![Docs sidebar demo](assets/demo-quote.gif)
 
@@ -9,6 +9,8 @@ A Paseo plugin that turns the right explorer into a document workspace beside yo
 ## What it does
 
 - Markdown rendered as a document, with a source toggle. Relative images load from the workspace.
+- Edit Markdown, HTML, and text source views directly in the Docs panel: press the pencil button, change the text, then Save or Cancel. Saves are version-checked against outside edits, restricted to existing files in the workspace, atomic, and keep the file's CRLF or LF line endings.
+- Each document remembers its reading position: refreshing, switching between rendered preview and source, entering or leaving edit mode, and returning to an open tab stay at the same place instead of jumping back to the top. Same-view refreshes keep the exact scroll offset; rendered and source views map by relative document progress.
 - LaTeX math in Markdown (`$...$`, `$$...$$`, `\(...\)`, `\[...\]`) rendered on the desktop client.
 - Word documents (`.docx`, `.docm`) as a simplified reading view with headings, basic formatting, tables, and embedded images on desktop.
 - HTML and PDF previews in an isolated document frame on desktop.
@@ -16,10 +18,9 @@ A Paseo plugin that turns the right explorer into a document workspace beside yo
 - On the desktop client, open a local document from an agent message in the Docs panel: with the Docs panel closed, the link keeps Paseo's native file tab; with it open, the same link opens beside the chat instead of the center file tab. Ctrl/Cmd+click keeps Paseo's default behavior. Paths written relative to a subdirectory resolve to the unique matching file; ambiguous or missing paths show an error instead of guessing.
 - Images inline; other text files as source.
 - Relative document links in a Markdown preview open as new tabs in the same panel on the desktop client.
-- Quote a passage on the desktop client: select text in a Markdown preview or a text source view, then choose **Quote & ask** in the small bar. A compact side window asks a child agent in the same workspace, inheriting the most recent agent's provider and model, and streams the answer. Continue the conversation there, copy the quote, or open the child agent as a regular tab. The quote card defaults to that model and also offers a provider-grouped, searchable model picker with thinking levels; a selected model can start a quote even when the workspace has no agent yet. The side chat renders pipe tables and LaTeX math, keeps the quoted passage and first question visible at the top, and it can be dragged by its header, resized from the bottom-right corner, or collapsed with **—**; the **×** in the window header or on the **Document chat** pill ends the side chat, while the pill restores it. The last quote chat is stored with the explorer tab and scoped to its workspace, so the pill survives a panel reload or app restart, hides in another workspace, and returns when you switch back. The pill is also hidden whenever its Docs panel is not visible.
-- A default quote model can be set in **Settings → Plugins → Docs sidebar** (or Command Center → **文档：引用提问设置**). New quote cards start with that model instead of following the most recent agent; the model picker can still override it for a quote, and choosing "跟随最近 agent 的模型" restores the old fallback.
+- Quote a passage on the desktop client: select text in a Markdown preview or a text source view, then choose **Quote & ask** in the small bar. A compact side window asks a child agent in the same workspace, using a configured default quote model when set or otherwise inheriting the most recent agent's provider and model, and streams the answer. Continue the conversation there, copy the quote, or open the child agent as a regular tab. The quote card shows that model and also offers a provider-grouped, searchable model picker with thinking levels; a default or selected model can start a quote even when the workspace has no agent yet. The side chat renders pipe tables and LaTeX math, keeps the quoted passage and first question visible at the top, and it can be dragged by its header, resized from the bottom-right corner, or collapsed with **—**; the **×** in the window header or on the **Document chat** pill ends the side chat, while the pill restores it. The last quote chat is stored with the explorer tab and scoped to its workspace, so the pill survives a panel reload or app restart, hides in another workspace, and returns when you switch back. The pill is also hidden whenever its Docs panel is not visible.
+- A default quote model can be set in **Settings → Plugins → Docs sidebar** (or Command Center → **Docs: quote settings** / **文档：引用提问设置**). New quote cards start with that model instead of following the most recent agent; the model picker can still override it for a quote, and choosing **Follow the most recent agent's model** restores the old fallback.
 - Local images referenced in a quote reply render inline, including images in Paseo's attachment folders. The daemon resolves each image inside the workspace or Paseo's own attachment folders before reading it. Remote images are not loaded.
-- Local branch only: Markdown, HTML, and text source views can be edited directly in the Docs panel. Press the pencil button, change the text, then Save. Saves are version-checked against outside edits, restricted to the workspace, atomic, and keep the file's CRLF or LF line endings.
 - Open documents, expanded folders, and tree visibility persist per explorer tab.
 - The file tree divider can be dragged to resize it; the width persists per explorer tab.
 - Right-click a file in the tree to copy its relative or absolute path. The menu follows the selected UI language.
@@ -54,7 +55,7 @@ A Paseo plugin that turns the right explorer into a document workspace beside yo
 From the plugin marketplace (after approval):
 
 ```bash
-paseo plugin add SyFu96/paseo-docs-sidebar
+paseo plugin add syfu96/docs-sidebar
 ```
 
 Directly from GitHub, which works before the listing is approved:
