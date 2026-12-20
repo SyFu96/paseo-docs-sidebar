@@ -127,6 +127,9 @@ function PersistentScrollView({
   const applyTarget = () => {
     const state = stateRef.current;
     if (!state.auto) return;
+    // Wait for both layout measurements before computing the target range; an early callback with
+    // viewport 0 would otherwise treat the full content height as scrollable and overshoot.
+    if (state.viewport <= 0 || state.content <= 0) return;
     const max = Math.max(0, state.content - state.viewport);
     if (max <= 0) return;
     const raw = state.spec.mode === "top" ? state.spec.value : state.spec.value * max;
@@ -159,7 +162,14 @@ function PersistentScrollView({
 
   const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const state = stateRef.current;
-    const y = Math.max(0, event.nativeEvent.contentOffset.y);
+    const native = event.nativeEvent;
+    const y = Math.max(0, native.contentOffset.y);
+    if (state.viewport <= 0 && native.layoutMeasurement?.height > 0) {
+      state.viewport = native.layoutMeasurement.height;
+    }
+    if (state.content <= 0 && native.contentSize?.height > 0) {
+      state.content = native.contentSize.height;
+    }
     if (state.auto && Math.abs(y - state.lastTarget) <= 1) return;
     state.auto = false;
     const max = Math.max(0, state.content - state.viewport);
