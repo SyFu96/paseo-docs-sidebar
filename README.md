@@ -91,17 +91,17 @@ The plugin has no separate build step. Paseo compiles the TypeScript entries and
 
 ## How it works
 
-- `index.client.tsx` registers a workspace panel in the explorer and two command-center entries.
+- `index.client.tsx` registers a workspace panel in the explorer, the quote settings screen, and the command-center entries for opening Docs and quote settings.
 - `client/docs-panel.tsx` renders the document tabs, toolbar (including the search field and match navigation), tree, and preview split.
 - `client/file-tree.tsx` lazy-loads directories and searches file names.
 - `client/preview.tsx` renders Markdown with Paseo's `Markdown` component, and HTML/PDF with `DocumentFrame`. It also runs the search for the toolbar field.
 - `client/web.ts` implements Markdown text finding with the CSS Custom Highlight API, and the document selection bar with its small side-chat window.
-- `client/doc-quote.ts` formats the quote, picks the most recent agent in the workspace, starts a child agent with the same provider and model, and reads the child's timeline.
+- `client/doc-quote.ts` formats the quote, starts a child agent with the configured default quote model or otherwise the most recent agent's provider and model (with a per-quote picker override), and reads the child's timeline.
 - `client/docx-find.ts` and `server/docx-find.ts` find matches in the converted Word HTML and wrap them in anchor targets, so the sandboxed preview frame can highlight and scroll to each match.
 - `client/doc-reveal.ts` and `client/doc-reveal-path.ts` route desktop document links from agent messages into the Docs panel. `client/web.ts` installs the listener only inside Paseo's agent chat, reads only the clicked link target, and leaves external links, line-specific links, paths outside the workspace, and modified clicks to Paseo.
 - `server/quote-images.ts` serves quote-reply images: it resolves the path inside the workspace root, or inside the daemon's own `paseo-attachments` and `desktop-attachments` folders under its Paseo home, and rejects anything else. `shared/quote-image-source.ts` parses local image sources for both runtimes.
 - `server/math.ts` converts TeX math to MathML with KaTeX; `client/markdown-math.ts` and `client/web.ts` inject it after rendering.
-- `index.server.ts` handles daemon-side RPCs for listing, reading, searching, converting Word files, finding text in Word files, and rendering math.
+- `index.server.ts` handles daemon-side RPCs for listing, reading, writing, searching, converting Word files, finding text in Word files, and rendering math. `server/workspace.ts` confirms every document RPC's workspace root is an active workspace registered on the daemon before a file is read or written.
 - `shared/docs.ts` defines the RPC contracts and file-kind helpers.
 
 ## Limits
@@ -109,12 +109,12 @@ The plugin has no separate build step. Paseo compiles the TypeScript entries and
 - Word previews are a reading view: page layout, headers and footers, footnotes, equations, fields, and complex merged cells are not reproduced. Legacy `.doc` files are not supported, and macros in `.docm` files are not executed.
 - The plugin has its own file tree. Files opened from Paseo's built-in Files tab still open in the center area.
 - HTML previews run inline scripts in a sandboxed frame; network access stays blocked. Use Stop scripts to switch to a static preview.
-- Markdown relative image paths and document links resolve against the open file; paths outside the workspace are refused.
+- Markdown relative image paths and document links resolve against the open file; paths outside the workspace are refused. The daemon only serves document requests whose root is an active registered workspace, and editing is limited to existing Markdown, HTML, and plain text files inside that workspace.
 - Remote images in Markdown are replaced with a local placeholder. HTML previews block network resources with a content security policy; http(s) links open externally only when clicked.
 - Math rendering needs the desktop client; other clients show the raw TeX. Unsupported TeX stays as text.
 - Word, HTML, PDF, and math previews need the desktop client.
 - Document find is available on the desktop client for Markdown and Word previews through the toolbar search field. It does not search HTML or PDF previews; use the PDF viewer's own find. Ctrl/Cmd+F stays with Paseo's workspace search, so the plugin does not override it.
-- Quote & ask is available on the desktop client for Markdown previews and text source views, including Markdown/HTML source and plain text. Rendered HTML, PDF, and Word previews run in isolated frames, so text selected inside them is not available to the plugin. By default the child agent copies the provider and model of the most recent agent in the workspace; the quote card can also use a specific provider/model/thinking choice, including when the workspace has no agent yet. The selected passage and document path are sent to that agent's provider only when you use Quote & ask; ordinary previews stay local.
+- Quote & ask is available on the desktop client for Markdown previews and text source views, including Markdown/HTML source and plain text. Rendered HTML, PDF, and Word previews run in isolated frames, so text selected inside them is not available to the plugin. The child agent uses the configured default quote model when set, or otherwise copies the provider and model of the most recent agent in the workspace; the quote card can also use a specific provider/model/thinking choice, including when the workspace has no agent yet. The selected passage and document path are sent to that agent's provider only when you use Quote & ask; ordinary previews stay local.
 - Chat document links are routed on the desktop client only, for Markdown, HTML, Word, PDF, and text files inside the workspace. External links, paths outside the workspace, and Ctrl/Cmd+click keep Paseo's normal behavior. Line numbers are not carried into the Docs preview; line-specific links to source files keep Paseo's behavior. The integration reads only the clicked link's target and does not read chat content or send network requests.
 
 ## License
