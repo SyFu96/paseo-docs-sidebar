@@ -4,13 +4,27 @@ import { useQuery } from "@tanstack/react-query";
 import {
   createElement,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react";
-import { Image, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import {
+  Image,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+  type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import {
   docKind,
@@ -31,9 +45,141 @@ import {
   clearTextFind,
   containsHtmlScript,
   findTextInContainer,
+  getElementScroll,
   injectMath,
   interceptLinkClicks,
+  observeElementScroll,
+  setElementScroll,
 } from "./web";
+
+type DocScrollView = "preview" | "source" | "editor";
+
+interface DocScrollEntry {
+  view: DocScrollView;
+  top: number;
+  ratio: number;
+}
+
+/**
+ * Last reading position per document, shared by the rendered preview, the source view and the
+ * editor so switching views, refreshing, or re-opening a tab restores the same spot. The ratio
+ * maps positions between views with different heights (rendered vs raw Markdown).
+ */
+const docScrollMemory = new Map<string, DocScrollEntry>();
+const MAX_SCROLL_MEMORY = 300;
+
+function scrollRatio(top: number, max: number): number {
+  if (!Number.isFinite(top) || !Number.isFinite(max) || max <= 0) return 0;
+  return Math.min(1, Math.max(0, top / max));
+}
+
+function rememberDocScroll(
+  memoryKey: string,
+  view: DocScrollView,
+  top: number,
+  max: number,
+): void {
+  const safeTop = Math.max(0, top);
+  docScrollMemory.delete(memoryKey);
+  docScrollMemory.set(memoryKey, { view, top: safeTop, ratio: scrollRatio(safeTop, max) });
+  if (docScrollMemory.size > MAX_SCROLL_MEMORY) {
+    const oldest = docScrollMemory.keys().next().value;
+    if (oldest !== undefined) docScrollMemory.delete(oldest);
+  }
+}
+
+function docScrollSpec(
+  memoryKey: string,
+  view: DocScrollView,
+): { mode: "top" | "ratio"; value: number } {
+  const saved = docScrollMemory.get(memoryKey);
+  if (!saved) return { mode: "top", value: 0 };
+  return saved.view === view ? { mode: "top", value: saved.top } : { mode: "ratio", value: saved.ratio };
+}
+
+/**
+ * ScrollView that restores the document's reading position on mount and records it while the
+ * user scrolls. Remount it (via key) when the document or view changes.
+ */
+function PersistentScrollView({
+  memoryKey,
+  view,
+  style,
+  contentContainerStyle,
+  children,
+}: {
+  memoryKey: string;
+  view: DocScrollView;
+  style?: StyleProp<ViewStyle>;
+  contentContainerStyle?: StyleProp<ViewStyle>;
+  children: ReactNode;
+}) {
+  const scrollRef = useRef<ScrollView>(null);
+  const stateRef = useRef({
+    spec: docScrollSpec(memoryKey, view),
+    viewport: 0,
+    content: 0,
+    auto: true,
+    lastTarget: 0,
+    timers: [] as Array<ReturnType<typeof setTimeout>>,
+  });
+
+  const applyTarget = () => {
+    const state = stateRef.current;
+    if (!state.auto) return;
+    const max = Math.max(0, state.content - state.viewport);
+    if (max <= 0) return;
+    const raw = state.spec.mode === "top" ? state.spec.value : state.spec.value * max;
+    const target = Math.max(0, Math.min(max, raw));
+    state.lastTarget = target;
+    scrollRef.current?.scrollTo({ y: target, animated: false });
+  };
+
+  useEffect(() => {
+    const state = stateRef.current;
+    const timers = [0, 80, 240].map((delay) => setTimeout(applyTarget, delay));
+    state.timers.push(...timers);
+    return () => {
+      for (const timer of state.timers) clearTimeout(timer);
+      state.timers = [];
+    };
+    // Remounting is driven by the key, so this setup runs once per document view.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleLayout = (event: LayoutChangeEvent) => {
+    stateRef.current.viewport = event.nativeEvent.layout.height;
+    applyTarget();
+  };
+
+  const handleContentSizeChange = (_width: number, height: number) => {
+    stateRef.current.content = height;
+    applyTarget();
+  };
+
+  const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const state = stateRef.current;
+    const y = Math.max(0, event.nativeEvent.contentOffset.y);
+    if (state.auto && Math.abs(y - state.lastTarget) <= 1) return;
+    state.auto = false;
+    const max = Math.max(0, state.content - state.viewport);
+    rememberDocScroll(memoryKey, view, y, max);
+  };
+
+  return (
+    <ScrollView
+      ref={scrollRef}
+      style={style}
+      contentContainerStyle={contentContainerStyle}
+      onLayout={handleLayout}
+      onContentSizeChange={handleContentSizeChange}
+      onScroll={handleScroll}
+      scrollEventThrottle={32}
+    >
+      {children}
+    </ScrollView>
+  );
+}
 
 interface DocPreviewProps {
   root: string;
@@ -146,7 +292,7 @@ export function DocPreview({
     count: 0,
     limited: false,
   });
-  const scrollView = useRef<ScrollView>(null);
+  const memoryKey = `${hostId}\u0000${root}\u0000${path}`;
 
   const docxFind = useDocxFind({
     hostId,
@@ -172,10 +318,6 @@ export function DocPreview({
     findQuery.trim().length > 0 && docxFind.count > 0 && docxFindUrl
       ? `${docxFindUrl}#match-${Math.min(findActive, docxFind.count - 1)}`
       : docxUrl;
-
-  useEffect(() => {
-    scrollView.current?.scrollTo({ y: 0, animated: false });
-  }, [path]);
 
   useEffect(() => {
     onFindResult({
@@ -241,6 +383,8 @@ export function DocPreview({
     if (editing) {
       return pane(
         <SourceEditor
+          key={`${memoryKey}:editor`}
+          memoryKey={memoryKey}
           theme={theme}
           compact={compact}
           draft={editing.draft}
@@ -259,8 +403,10 @@ export function DocPreview({
         return pane(<Notice theme={theme} text={t("preview.securityFailed")} />);
       }
       return pane(
-        <ScrollView
-          ref={scrollView}
+        <PersistentScrollView
+          key={`${memoryKey}:preview`}
+          memoryKey={memoryKey}
+          view="preview"
           style={{ flex: 1, backgroundColor: theme.colors.surface2 }}
           contentContainerStyle={{ padding: compact ? 10 : 24 }}
         >
@@ -290,11 +436,13 @@ export function DocPreview({
           >
             <Markdown>{markdownImages.markdown}</Markdown>
           </View>
-        </ScrollView>,
+        </PersistentScrollView>,
       );
     }
     return pane(
       <SourceView
+        key={`${memoryKey}:source`}
+        memoryKey={memoryKey}
         text={text}
         theme={theme}
         compact={compact}
@@ -544,6 +692,7 @@ function ScriptEnableOverlay({ onEnable }: { onEnable(): void }) {
 }
 
 function SourceEditor({
+  memoryKey,
   theme,
   compact,
   draft,
@@ -551,6 +700,7 @@ function SourceEditor({
   error,
   onChangeText,
 }: {
+  memoryKey: string;
   theme: PluginTheme;
   compact: boolean;
   draft: string;
@@ -559,7 +709,40 @@ function SourceEditor({
   onChangeText(text: string): void;
 }) {
   const { t } = useDocsI18n();
+  const instanceId = useId();
+  const editorDomId = `docs-source-editor-${instanceId.replace(/[^A-Za-z0-9_-]/g, "") || "edit"}`;
+  const scrollStateRef = useRef({
+    spec: docScrollSpec(memoryKey, "editor"),
+    auto: true,
+    lastTarget: 0,
+  });
   const status = error || (saving ? t("panel.saving") : "");
+
+  useEffect(() => {
+    if (Platform.OS !== "web") return;
+    const state = scrollStateRef.current;
+    const apply = () => {
+      if (!state.auto) return;
+      const position = getElementScroll(editorDomId);
+      if (!position || position.max <= 0) return;
+      const raw = state.spec.mode === "top" ? state.spec.value : state.spec.value * position.max;
+      const target = Math.max(0, Math.min(position.max, raw));
+      state.lastTarget = target;
+      setElementScroll(editorDomId, target);
+    };
+    const stop = observeElementScroll(editorDomId, ({ top, max }) => {
+      if (state.auto && Math.abs(top - state.lastTarget) <= 1) return;
+      state.auto = false;
+      rememberDocScroll(memoryKey, "editor", top, max);
+    });
+    apply();
+    const timers = [0, 60, 180, 420].map((delay) => setTimeout(apply, delay));
+    return () => {
+      for (const timer of timers) clearTimeout(timer);
+      stop();
+    };
+  }, [editorDomId, memoryKey]);
+
   return (
     <View style={{ flex: 1, backgroundColor: theme.colors.surface0 }}>
       <View
@@ -584,6 +767,7 @@ function SourceEditor({
         </Text>
       </View>
       <TextInput
+        nativeID={editorDomId}
         multiline
         value={draft}
         onChangeText={onChangeText}
@@ -613,12 +797,14 @@ function SourceEditor({
 }
 
 function SourceView({
+  memoryKey,
   text,
   theme,
   compact,
   truncated,
   containerRef,
 }: {
+  memoryKey: string;
   text: string;
   theme: PluginTheme;
   compact: boolean;
@@ -627,7 +813,9 @@ function SourceView({
 }) {
   const { t } = useDocsI18n();
   return (
-    <ScrollView
+    <PersistentScrollView
+      memoryKey={memoryKey}
+      view="source"
       style={{ flex: 1, backgroundColor: theme.colors.surface0 }}
       contentContainerStyle={{ padding: compact ? 12 : 20 }}
     >
@@ -645,7 +833,7 @@ function SourceView({
           {text}
         </Text>
       </View>
-    </ScrollView>
+    </PersistentScrollView>
   );
 }
 

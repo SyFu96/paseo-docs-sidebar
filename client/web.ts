@@ -238,6 +238,50 @@ interface WebDomElement extends WebDomContainer {
   innerHTML: string;
   setAttribute(name: string, value: string): void;
   appendChild(child: WebDomNode): WebDomNode;
+  addEventListener?(type: string, listener: () => void): void;
+  removeEventListener?(type: string, listener: () => void): void;
+}
+
+export interface ElementScrollPosition {
+  top: number;
+  max: number;
+}
+
+function elementScrollPosition(node: WebDomContainer): ElementScrollPosition {
+  const top = node.scrollTop ?? 0;
+  const max = Math.max(0, (node.scrollHeight ?? 0) - (node.clientHeight ?? 0));
+  return { top, max };
+}
+
+/** Reads the scroll offset and scrollable range of a DOM element by id. Web only. */
+export function getElementScroll(id: string): ElementScrollPosition | null {
+  if (Platform.OS !== "web" || typeof document === "undefined") return null;
+  const node = document.getElementById?.(id) ?? null;
+  return node ? elementScrollPosition(node) : null;
+}
+
+/** Sets the scroll offset of a DOM element by id, clamped to its scrollable range. Web only. */
+export function setElementScroll(id: string, top: number): number | null {
+  if (Platform.OS !== "web" || typeof document === "undefined") return null;
+  const node = document.getElementById?.(id) ?? null;
+  if (!node) return null;
+  const { max } = elementScrollPosition(node);
+  const target = Math.max(0, Math.min(max, top));
+  node.scrollTop = target;
+  return target;
+}
+
+/** Observes scroll events of a DOM element by id. Web only; returns an unsubscribe function. */
+export function observeElementScroll(
+  id: string,
+  listener: (position: ElementScrollPosition) => void,
+): () => void {
+  if (Platform.OS !== "web" || typeof document === "undefined") return () => {};
+  const node = document.getElementById?.(id) ?? null;
+  if (!node || typeof node.addEventListener !== "function") return () => {};
+  const onScroll = () => listener(elementScrollPosition(node));
+  node.addEventListener("scroll", onScroll);
+  return () => node.removeEventListener?.("scroll", onScroll);
 }
 
 interface WebRect {
