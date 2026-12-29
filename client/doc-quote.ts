@@ -91,8 +91,28 @@ export function buildDocChatSystemPrompt(input: {
 }
 
 /**
- * Starts a child agent in the same workspace, copying the most recent agent's provider, model,
- * mode, and thinking level. The child answers only about the quoted passage.
+ * Picks the mode for a selected quote model. An explicit saved mode wins; when unset, prefer the
+ * provider's "auto" mode and otherwise let the provider choose its own default.
+ */
+async function resolveQuoteModeId(
+  paseo: PaseoApi,
+  provider: string,
+  selectedModeId: string | null | undefined,
+): Promise<string | undefined> {
+  if (selectedModeId) return selectedModeId;
+  try {
+    const snapshot = await paseo.providers.snapshot();
+    const entry = snapshot.entries.find((item) => item.provider === provider);
+    return entry?.modes?.some((mode) => mode.id === "auto") ? "auto" : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Starts a child agent in the same workspace, using the configured quote model or the most recent
+ * agent's provider, model, mode, and thinking level. The child answers only about the quoted
+ * passage.
  */
 export async function startDocSideChat(
   paseo: PaseoApi,
@@ -106,6 +126,7 @@ export async function startDocSideChat(
       provider: string;
       model: string;
       thinkingOptionId?: string;
+      modeId?: string | null;
     } | null;
   },
 ): Promise<{ agentId: string; workspaceId: string }> {
@@ -124,12 +145,15 @@ export async function startDocSideChat(
     input.question.trim() || translate(input.language, "docQuote.defaultQuestion");
   const quote = input.quote.trim();
   if (!quote) throw new Error(translate(input.language, "docQuote.emptyQuote"));
+  const selectedModeId = selection
+    ? await resolveQuoteModeId(paseo, provider, selection.modeId)
+    : undefined;
 
   const child = await paseo.workspaces.ref(input.workspaceId).agents.create({
     config: {
       provider: model ? `${provider}/${model}` : provider,
       // An explicit model may belong to another provider; its modes and thinking options differ.
-      modeId: selection ? undefined : (target?.currentModeId ?? undefined),
+      modeId: selection ? selectedModeId : (target?.currentModeId ?? undefined),
       thinkingOptionId: selection
         ? (selection.thinkingOptionId ?? undefined)
         : (target?.thinkingOptionId ?? undefined),

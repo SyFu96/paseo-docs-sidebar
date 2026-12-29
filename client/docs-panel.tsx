@@ -99,6 +99,8 @@ export function DocsPanel({ theme, layout, workspaceId, host, tab, navigation }:
         defaultQuoteModel.provider,
         defaultQuoteModel.model,
         defaultQuoteModel.thinkingOptionId ?? "",
+        defaultQuoteModel.modeId ?? "",
+        defaultQuoteModel.modeLabel ?? "",
         defaultQuoteModel.providerLabel ?? "",
         defaultQuoteModel.modelLabel ?? "",
       ].join("\u001F")

@@ -7,6 +7,12 @@ export const defaultQuoteModelSchema = z.object({
   model: z.string().min(1),
   /** Thinking option for the model; null uses the model's own default. */
   thinkingOptionId: z.string().min(1).nullable().default(null),
+  /**
+   * Agent mode for new quote chats. null picks the provider's "auto" mode when it has one,
+   * otherwise the provider default. Set an explicit mode ID to pin another mode.
+   */
+  modeId: z.string().min(1).nullable().default(null),
+  modeLabel: z.string().min(1).optional(),
   providerLabel: z.string().min(1).optional(),
   modelLabel: z.string().min(1).optional(),
 });

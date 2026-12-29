@@ -20,14 +20,22 @@ interface QuoteProviderModel {
   defaultThinking: string;
 }
 
+interface QuoteProviderMode {
+  id: string;
+  label: string;
+  description?: string;
+}
+
 interface QuoteProviderOption {
   provider: string;
   label: string;
   models: readonly QuoteProviderModel[];
+  modes: readonly QuoteProviderMode[];
 }
 
 const FOLLOW_MODEL = "";
 const MODEL_DEFAULT_THINKING = "";
+const AUTO_MODE = "";
 
 function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -82,6 +90,11 @@ export function QuoteSettingsScreen() {
           provider: entry.provider,
           label: entry.label ?? entry.provider,
           models,
+          modes: (entry.modes ?? []).map((mode) => ({
+            id: mode.id,
+            label: mode.label || mode.id,
+            ...(mode.description ? { description: mode.description } : {}),
+          })),
         });
       }
       return results;
@@ -105,6 +118,9 @@ export function QuoteSettingsScreen() {
             defaultThinking: "",
           },
         ],
+        modes: saved.modeId
+          ? [{ id: saved.modeId, label: saved.modeLabel ?? saved.modeId }]
+          : [],
       });
     }
     return list;
@@ -157,6 +173,14 @@ export function QuoteSettingsScreen() {
     ? modelList.find((model) => model.id === saved.model)
     : undefined;
   const thinkingList = selectedModel?.thinking ?? [];
+  const modeList = [...(selectedProvider?.modes ?? [])];
+  const savedModeId = saved?.modeId ?? null;
+  if (savedModeId && !modeList.some((mode) => mode.id === savedModeId)) {
+    modeList.push({ id: savedModeId, label: saved?.modeLabel ?? savedModeId });
+  }
+  const selectedMode = savedModeId
+    ? modeList.find((mode) => mode.id === savedModeId)
+    : undefined;
 
   const saveDefault = (next: DefaultQuoteModel | null) => {
     if (settings.status !== "ready" || settings.saving) return;
@@ -180,6 +204,7 @@ export function QuoteSettingsScreen() {
       provider: info.provider,
       model: first.id,
       thinkingOptionId: null,
+      modeId: null,
       providerLabel: info.label,
       modelLabel: first.label,
     });
@@ -191,7 +216,7 @@ export function QuoteSettingsScreen() {
     const model = info?.models.find((item) => item.id === modelId);
     if (!info || !model) return;
     saveDefault({
-      provider: info.provider,
+      ...saved,
       model: model.id,
       thinkingOptionId: null,
       providerLabel: info.label,
@@ -207,9 +232,28 @@ export function QuoteSettingsScreen() {
     });
   };
 
+  const changeMode = (modeId: string) => {
+    if (!saved) return;
+    const next = modeId || null;
+    const mode = next ? modeList.find((item) => item.id === next) : undefined;
+    const { modeLabel: _oldModeLabel, ...rest } = saved;
+    saveDefault({
+      ...rest,
+      modeId: next,
+      ...(next ? { modeLabel: mode?.label ?? next } : {}),
+    });
+  };
+
+  const modeHint = savedModeId
+    ? selectedMode?.description ??
+      `新引用对话使用该 provider 的「${selectedMode?.label ?? savedModeId}」模式。`
+    : "新引用对话优先使用该 provider 的 auto 模式；provider 没有 auto 模式时使用其默认模式。";
+
   const defaultSummary = saved
     ? `${saved.providerLabel ?? saved.provider} · ${saved.modelLabel ?? saved.model}${
         saved.thinkingOptionId ? ` · ${saved.thinkingOptionId}` : ""
+      } · 模式：${
+        saved.modeId ? (saved.modeLabel ?? saved.modeId) : "自动（优先 auto）"
       }`
     : "跟随最近 agent 的模型（未设置默认引用模型）";
 
@@ -253,6 +297,23 @@ export function QuoteSettingsScreen() {
           ]}
           disabled={!saved || settings.saving || thinkingList.length === 0}
           onValueChange={changeThinking}
+        />
+        <SettingsSelect
+          label="模式"
+          hint={modeHint}
+          value={savedModeId ?? AUTO_MODE}
+          options={[
+            { label: "自动（优先 auto）", value: AUTO_MODE },
+            ...modeList.map((mode) => ({
+              label:
+                mode.id === "auto"
+                  ? `${mode.label} (auto)`
+                  : `${mode.label} (${mode.id})`,
+              value: mode.id,
+            })),
+          ]}
+          disabled={!saved || settings.saving || modeList.length === 0}
+          onValueChange={changeMode}
         />
         <SettingsRow label="当前默认" hint={defaultSummary} />
         <SettingsAction

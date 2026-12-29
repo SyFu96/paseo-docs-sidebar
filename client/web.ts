@@ -820,6 +820,8 @@ export interface DocQuoteInstallerOptions {
     provider: string;
     model: string;
     thinkingOptionId?: string | null;
+    modeId?: string | null;
+    modeLabel?: string;
     providerLabel?: string;
     modelLabel?: string;
   } | null;
@@ -1764,13 +1766,21 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     provider: string;
     model: string;
     thinkingOptionId?: string;
+    modeId?: string | null;
   } | null => {
     const separator = selectedModel.indexOf("\u001F");
     if (separator <= 0 || separator === selectedModel.length - 1) return null;
+    const provider = selectedModel.slice(0, separator);
     return {
-      provider: selectedModel.slice(0, separator),
+      provider,
       model: selectedModel.slice(separator + 1),
       thinkingOptionId: selectedThinking || undefined,
+      // A configured mode belongs to the configured provider. Another provider's model starts
+      // in auto mode; selecting Follow recent agent keeps the agent's own mode path instead.
+      modeId:
+        configuredDefault && provider === configuredDefault.provider
+          ? (configuredDefault.modeId ?? null)
+          : null,
     };
   };
 
