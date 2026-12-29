@@ -91,19 +91,26 @@ export function buildDocChatSystemPrompt(input: {
 }
 
 /**
- * Picks the mode for a selected quote model. An explicit saved mode wins; when unset, prefer the
- * provider's "auto" mode and otherwise let the provider choose its own default.
+ * Picks the mode for a selected quote model. An explicit saved mode wins when the provider
+ * supports it; otherwise Auto prefers "auto-review" (auto-reviewer handles permission requests),
+ * then "auto", and otherwise lets the provider choose its own default.
  */
 async function resolveQuoteModeId(
   paseo: PaseoApi,
   provider: string,
   selectedModeId: string | null | undefined,
 ): Promise<string | undefined> {
-  if (selectedModeId) return selectedModeId;
   try {
     const snapshot = await paseo.providers.snapshot();
-    const entry = snapshot.entries.find((item) => item.provider === provider);
-    return entry?.modes?.some((mode) => mode.id === "auto") ? "auto" : undefined;
+    const modes = snapshot.entries.find((item) => item.provider === provider)?.modes ?? [];
+    if (modes.length === 0) return undefined;
+    if (selectedModeId && modes.some((mode) => mode.id === selectedModeId)) {
+      return selectedModeId;
+    }
+    for (const fallback of ["auto-review", "auto"]) {
+      if (modes.some((mode) => mode.id === fallback)) return fallback;
+    }
+    return undefined;
   } catch {
     return undefined;
   }

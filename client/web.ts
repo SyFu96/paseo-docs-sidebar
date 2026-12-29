@@ -1775,12 +1775,9 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
       provider,
       model: selectedModel.slice(separator + 1),
       thinkingOptionId: selectedThinking || undefined,
-      // A configured mode belongs to the configured provider. Another provider's model starts
-      // in auto mode; selecting Follow recent agent keeps the agent's own mode path instead.
-      modeId:
-        configuredDefault && provider === configuredDefault.provider
-          ? (configuredDefault.modeId ?? null)
-          : null,
+      // The saved quote mode is a preference for every provider; doc-quote applies it only when
+      // the selected provider supports that mode, otherwise it uses the auto fallback.
+      modeId: configuredDefault?.modeId ?? null,
     };
   };
 

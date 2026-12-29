@@ -173,7 +173,13 @@ export function QuoteSettingsScreen() {
     ? modelList.find((model) => model.id === saved.model)
     : undefined;
   const thinkingList = selectedModel?.thinking ?? [];
-  const modeList = [...(selectedProvider?.modes ?? [])];
+  const allModes: QuoteProviderMode[] = [];
+  for (const provider of providerOptions) {
+    for (const mode of provider.modes) {
+      if (!allModes.some((item) => item.id === mode.id)) allModes.push(mode);
+    }
+  }
+  const modeList = [...allModes];
   const savedModeId = saved?.modeId ?? null;
   if (savedModeId && !modeList.some((mode) => mode.id === savedModeId)) {
     modeList.push({ id: savedModeId, label: saved?.modeLabel ?? savedModeId });
@@ -204,7 +210,8 @@ export function QuoteSettingsScreen() {
       provider: info.provider,
       model: first.id,
       thinkingOptionId: null,
-      modeId: null,
+      modeId: saved?.modeId ?? null,
+      ...(saved?.modeId && saved.modeLabel ? { modeLabel: saved.modeLabel } : {}),
       providerLabel: info.label,
       modelLabel: first.label,
     });
@@ -245,15 +252,14 @@ export function QuoteSettingsScreen() {
   };
 
   const modeHint = savedModeId
-    ? selectedMode?.description ??
-      `新引用对话使用该 provider 的「${selectedMode?.label ?? savedModeId}」模式。`
-    : "新引用对话优先使用该 provider 的 auto 模式；provider 没有 auto 模式时使用其默认模式。";
+    ? `${selectedMode?.description ?? `新引用对话使用「${selectedMode?.label ?? savedModeId}」模式。`}当前选择的 provider 不支持该模式时，会自动回退到自动策略。`
+    : "自动策略：优先 auto-review（自动审查），其次 auto，否则使用 provider 默认模式。Codex 引用对话因此默认走自动审查，减少确认弹窗；需要完全无确认可在上方选择 Full Access (full-access)。";
 
   const defaultSummary = saved
     ? `${saved.providerLabel ?? saved.provider} · ${saved.modelLabel ?? saved.model}${
         saved.thinkingOptionId ? ` · ${saved.thinkingOptionId}` : ""
       } · 模式：${
-        saved.modeId ? (saved.modeLabel ?? saved.modeId) : "自动（优先 auto）"
+        saved.modeId ? (saved.modeLabel ?? saved.modeId) : "自动（优先 auto-review）"
       }`
     : "跟随最近 agent 的模型（未设置默认引用模型）";
 
@@ -303,7 +309,7 @@ export function QuoteSettingsScreen() {
           hint={modeHint}
           value={savedModeId ?? AUTO_MODE}
           options={[
-            { label: "自动（优先 auto）", value: AUTO_MODE },
+            { label: "自动（优先 auto-review）", value: AUTO_MODE },
             ...modeList.map((mode) => ({
               label:
                 mode.id === "auto"
@@ -312,7 +318,7 @@ export function QuoteSettingsScreen() {
               value: mode.id,
             })),
           ]}
-          disabled={!saved || settings.saving || modeList.length === 0}
+          disabled={!saved || settings.saving}
           onValueChange={changeMode}
         />
         <SettingsRow label="当前默认" hint={defaultSummary} />
