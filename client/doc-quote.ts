@@ -172,6 +172,9 @@ export async function startDocSideChat(
       }),
     },
     parent: target?.id,
+    // Side chats stay out of the workspace's default agent lists, tabs and subagent track until
+    // the user chooses Open in the quote window.
+    background: true,
     title: docChatTitle(input.path, question, input.language),
     prompt: `${quote}\n\n${question}`,
   });
