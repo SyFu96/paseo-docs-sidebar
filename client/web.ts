@@ -2228,23 +2228,36 @@ export function installDocQuote(options: DocQuoteInstallerOptions): () => void {
     parent.appendChild(state);
   };
 
+  const isLocalImageSource = (raw: string): boolean => {
+    let value = raw.trim();
+    if (value.startsWith("<") && value.endsWith(">")) value = value.slice(1, -1).trim();
+    if (!value || /^(?:https?:|data:|blob:)/i.test(value)) return false;
+    const clean = value.replace(/[?#].*$/, "");
+    return /\.(?:png|jpe?g|gif|webp|bmp|avif|svg|ico)$/i.test(clean);
+  };
+
   const renderInline = (parent: QuoteElement, text: string) => {
-    const pattern = /!\[([^\]\n]*)\]\(\s*(?:<([^>\n]+)>|([^)\s]+))(?:\s+"[^"\n]*")?\s*\)/g;
+    const pattern = /(!)?\[([^\]\n]*)\]\(\s*(?:<([^>\n]+)>|([^)\s]+))(?:\s+"[^"\n]*")?\s*\)/g;
     let last = 0;
     for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
+      const source = (match[3] ?? match[4] ?? "").trim();
+      // Models often link generated preview images instead of embedding them with `![]()`.
+      if (match[1] !== "!" && !isLocalImageSource(source)) continue;
       if (match.index > last) renderEmphasis(parent, text.slice(last, match.index));
-      renderImage(parent, match[1] ?? "", (match[2] ?? match[3] ?? "").trim());
+      renderImage(parent, match[2] ?? "", source);
       last = match.index + match[0].length;
     }
     if (last < text.length) renderEmphasis(parent, text.slice(last));
   };
 
   const imageSources = (text: string): string[] => {
-    const pattern = /!\[[^\]\n]*\]\(\s*(?:<([^>\n]+)>|([^)\s]+))(?:\s+"[^"\n]*")?\s*\)/g;
+    const pattern = /(!)?\[[^\]\n]*\]\(\s*(?:<([^>\n]+)>|([^)\s]+))(?:\s+"[^"\n]*")?\s*\)/g;
     const sources: string[] = [];
     for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
-      const source = (match[1] ?? match[2] ?? "").trim();
-      if (source) sources.push(source);
+      const source = (match[2] ?? match[3] ?? "").trim();
+      if (!source) continue;
+      if (match[1] !== "!" && !isLocalImageSource(source)) continue;
+      sources.push(source);
     }
     return sources;
   };

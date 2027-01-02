@@ -22,6 +22,15 @@ function attachmentRoots(): string[] {
   return [path.join(home, "paseo-attachments"), path.join(home, "desktop-attachments")];
 }
 
+/** Antigravity stores generated preview images under its own brain scratch folders. */
+function antigravityBrainRoots(): string[] {
+  const home = os.homedir();
+  return [
+    path.join(home, ".gemini", "antigravity", "brain"),
+    path.join(home, ".gemini", "antigravity-cli", "brain"),
+  ];
+}
+
 /** The path relative to root when target stays inside it, else null. Pure string comparison. */
 function relativeInside(root: string, target: string): string | null {
   const rel = path.relative(root, target);
@@ -91,9 +100,38 @@ async function readAttachment(absolute: string): Promise<Uint8Array> {
 }
 
 /**
+ * Reads an image that Antigravity generated in its own per-conversation scratch folder. The
+ * daemon decides the brain root; the reply path must stay inside brain/<conversation>/scratch
+ * after resolving symlinks.
+ */
+async function readAntigravityScratch(absolute: string): Promise<Uint8Array> {
+  const target = path.resolve(absolute);
+  for (const brainRoot of antigravityBrainRoots()) {
+    const lexicalRoot = path.resolve(brainRoot);
+    const lexicalRelative = path.relative(lexicalRoot, target);
+    if (!lexicalRelative || lexicalRelative.startsWith("..") || path.isAbsolute(lexicalRelative)) {
+      continue;
+    }
+    const lexicalParts = lexicalRelative.split(path.sep);
+    if (lexicalParts.length < 3 || lexicalParts[1]?.toLowerCase() !== "scratch") continue;
+
+    const realRoot = await realPathOrNull(lexicalRoot);
+    const realTarget = await realPathOrNull(target);
+    if (!realRoot || !realTarget) continue;
+    const realRelative = path.relative(realRoot, realTarget);
+    if (!realRelative || realRelative.startsWith("..") || path.isAbsolute(realRelative)) continue;
+    const realParts = realRelative.split(path.sep);
+    if (realParts.length < 3 || realParts[1]?.toLowerCase() !== "scratch") continue;
+    return readImageFile(realTarget);
+  }
+  return EMPTY;
+}
+
+/**
  * Reads a local image referenced by a quote-chat reply. Workspace images resolve inside the
  * workspace root only. Attachment images are accepted only when the daemon resolves them inside
- * its own Paseo attachment folders. Everything else returns empty bytes.
+ * its own Paseo attachment folders, and generated Antigravity previews only inside the daemon's
+ * Antigravity brain scratch folders. Everything else returns empty bytes.
  */
 export async function readQuoteImage({
   root,
@@ -117,6 +155,8 @@ export async function readQuoteImage({
     if (inWorkspace.length > 0) return inWorkspace;
     const attachment = await readAttachment(parsed.path);
     if (attachment.length > 0) return attachment;
+    const antigravityImage = await readAntigravityScratch(parsed.path);
+    if (antigravityImage.length > 0) return antigravityImage;
 
     // Markdown root-relative paths such as `/assets/figure.png` stay inside the workspace.
     if (parsed.path.startsWith("/") && !parsed.path.startsWith("//")) {
